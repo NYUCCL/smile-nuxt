@@ -41,6 +41,7 @@ deployed database too.
 | `projects` | version of your experiment | `id` is `owner:repo:branch:mode`. `mode` is `test` for data from `pnpm dev` and `live` for data from a deployed build. |
 | `participants` | participant | `data`: the participant's whole `data` object as JSON (everything you record). `project_id` says which project it belongs to. `resume`: where the participant is, as JSON (the current View, the state of that View's steps, conditions), which a reload uses when the browser's copy is missing; it is kept apart from `data` so exports of `data` don't include it. Also a few columns about the row itself, for looking through a study without reading every `data` object: `consented`, `done`, `withdrawn`, `recruitment_service`, `started_at`, `ended_at`, `rev` and `save_count` (how many changes and saves), `data_bytes`, `oversize` and `last_error` (see [When a save fails](#when-a-save-fails)). |
 | `private_data` | participant | `data`: the participant's `private` object (for example recruitment IDs), kept apart so it can be left out of shared datasets. |
+| `console_logs` | flush batch | Browser console warnings, errors, and uncaught exceptions captured when `VITE_CAPTURE_CONSOLE_LOGS` is enabled (including pre-consent batches, backfilled with `participant_id` once the participant consents). |
 
 The project id comes from your git repository and branch (see
 [Branch = experiment](/recruit/deploying#branch-experiment)),
@@ -366,6 +367,7 @@ You can browse and download data directly from the **Data Dashboard** in dev mod
 - **Participants:** filterable participant list and inspector showing route order, trial
   tables (`pageData_*`), save diagnostics, linked rows (`previousParticipantIds`), and
   on-demand `private_data`.
+- **Errors & Logs:** lists participants with save errors, `oversize`, or `smileWarnings`, plus captured browser console warnings, errors, and uncaught exceptions (including pre-consent errors).
 - **Export:** download all, completed, or consented records as `smiledata`-compatible JSON
   (`[{ id, ...data }]`) or flat CSV. `private_data` is excluded by default and requires an
   explicit opt-in checkbox.
@@ -373,6 +375,22 @@ You can browse and download data directly from the **Data Dashboard** in dev mod
 By default, the dashboard shows only projects belonging to the current repository's
 `owner` and `repo` (across branches and `live`/`test` modes). Set `SMILE_DASHBOARD_SCOPE=all`
 on the server to view every project in a shared database.
+
+### Capturing browser console logs
+
+Browser console output and uncaught exceptions are not sent to the database by default.
+To enable capture for debugging a deployed study, set `VITE_CAPTURE_CONSOLE_LOGS=true` in
+`.env` or call `api.setRuntimeConfig('captureConsoleLogs', true)` in `design.js`.
+
+Optional settings:
+
+- `VITE_CONSOLE_LOG_LEVELS` (default `warn,error,exception`): comma-separated subset of `log`, `warn`, `error`, `exception`.
+- `VITE_CONSOLE_LOG_FLUSH_INTERVAL` (default `5000`): milliseconds between flushes.
+- `VITE_CONSOLE_LOG_MAX_ENTRIES` (default `500`): maximum captured entries per browser session before detaching automatically.
+
+Pre-consent batches are posted to `/api/console-logs` and linked to the participant's row
+once they consent. Captured logs are visible in the Data Dashboard under **Errors & Logs**
+and in each participant's **Logs** tab.
 
 You can also read or dump the database directly with `sqlite3` or the Turso CLI:
 

@@ -1,6 +1,6 @@
 # Data Dashboard, Access Scoping, Console Logs, and Interaction Telemetry (#52, #45, #39, #40)
 
-Status: Phase 1 done (2026-11-28); Phases 2–4 to do. Builds on `plans/sync_engine.md` (merged on `main`) and follows the dev tools token system in `plans/dev_tools_theming.md` (`#66`).
+Status: Phases 1–2 done (2026-11-28); Phases 3–4 to do. Builds on `plans/sync_engine.md` (merged on `main`) and follows the dev tools token system in `plans/dev_tools_theming.md` (`#66`).
 
 ## Goal
 

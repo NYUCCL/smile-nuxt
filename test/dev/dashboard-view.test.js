@@ -103,12 +103,13 @@ const FULL_RECORD = {
       { event_type: 'blur', timestamp: 1700000000000, route: 'task' },
       { event_type: 'focus', timestamp: 1700000005000, route: 'task' },
       { event_type: 'resize', timestamp: 1700000010000, route: 'task', width: 1200, height: 800 },
+      { event_type: 'custom', timestamp: 1700000015000, route: 'task' },
     ],
     pageData_task: {
       visit_0: {
         data: [
-          { trial: 1, rt: 420, correct: true },
-          { trial: 2, rt: 510, correct: false },
+          { trial: 1, rt: 420, correct: true, meta: { a: 1 }, note: null },
+          { trial: 2, rt: 510, correct: false, meta: null, note: 'ok' },
         ],
         timestamps: [1000, 2000],
       },
@@ -161,6 +162,31 @@ describe('SmileDevDashboardView', () => {
       dbInfo: async () => ({ type: 'Local SQLite', url: 'file:.data/experiment.db', dashboardScope: 'all' }),
       projects: async () => PROJECTS,
       stats: async () => STATS,
+      projectLogs: async () => ({
+        summary: { totalBatches: 2, preConsentBatches: 1, errorCount: 2, warnCount: 1 },
+        batches: [
+          {
+            sessionId: 'pre-sess-1', participantId: null, seq: 0, errorCount: 1, warnCount: 0,
+            createdAt: '2026-02-03T10:00:00Z',
+            entries: [{ time: 1500, type: 'exception', message: 'Pre-consent boom', route: 'welcome' }],
+          },
+          {
+            sessionId: 'post-sess-1', participantId: 'rec-2', seq: 1, errorCount: 1, warnCount: 1,
+            createdAt: '2026-02-03T10:05:00Z',
+            entries: [{ time: 2500, type: 'error', message: 'Task failed', route: 'task' }],
+          },
+        ],
+      }),
+      participantLogs: async () => ({
+        participantId: 'rec-2',
+        batchCount: 1,
+        errorCount: 1,
+        warnCount: 1,
+        entries: [
+          { time: 2500, type: 'warn', message: 'Low fps', route: 'task', sessionId: 'post-sess-1', seq: 1 },
+          { time: 3000, type: 'error', message: 'Task failed', route: 'task', sessionId: 'post-sess-1', seq: 1 },
+        ],
+      }),
       participants: async () => RECORDS,
       record: async () => FULL_RECORD,
       privateData: async () => ({ participantId: 'rec-2', data: { recruitmentInfo: { pid: 'P99' } } }),
@@ -170,6 +196,8 @@ describe('SmileDevDashboardView', () => {
       if (url === '/api/db-info') return routes.dbInfo()
       if (url === '/api/projects') return routes.projects()
       if (/\/stats$/.test(url)) return routes.stats(url)
+      if (/\/participants\/[^/]+\/console-logs$/.test(url)) return routes.participantLogs(url)
+      if (/\/console-logs$/.test(url)) return routes.projectLogs(url)
       if (/\/participants$/.test(url)) return routes.participants(url)
       if (/\/private$/.test(url)) return routes.privateData(url)
       if (/\/participants\//.test(url) && opts?.method === 'DELETE') return routes.deleteParticipant(url)
@@ -274,15 +302,31 @@ describe('SmileDevDashboardView', () => {
       await routePills[1].trigger('click')
       expect(routePills[1].classes()).toContain('active')
 
-      // Clicking Save issues card jumps to Errors tab
+      // Clicking Save issues card jumps to Errors tab (shows save problems + client console logs)
       await wrapper.find('.sd-kpi-card.is-button').trigger('click')
       expect(wrapper.text()).toContain('Save Failures & Warnings')
       expect(wrapper.text()).toContain('Record over size limit')
+      expect(wrapper.text()).toContain('Pre-consent boom')
+      expect(wrapper.text()).toContain('Task failed')
 
-      // Clicking an error row opens that participant in Participants tab
-      await wrapper.find('.sd-err-row').trigger('click')
+      // Toggle pre-consent filter
+      await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[1].trigger('click')
+      expect(wrapper.text()).toContain('Pre-consent boom')
+      expect(wrapper.text()).not.toContain('Task failed')
+      await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[0].trigger('click')
+
+      // Clicking a participant ID in a console log batch opens straight to the Logs tab
+      await wrapper.find('.sd-link-id').trigger('click')
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2')
+      expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2/console-logs')
+      expect(wrapper.find('.sd-insp-id').text()).toBe('rec-2')
+      expect(inspTab(wrapper, 'Logs').attributes('data-state')).toBe('active')
+
+      // Jump back to Errors tab and click a save problem row -> opens Summary tab
+      await wsTab(wrapper, 'Errors').trigger('click')
+      await wrapper.find('.sd-err-row').trigger('click')
+      await flushPromises()
       expect(wrapper.find('.sd-insp-id').text()).toBe('rec-2')
     })
 
@@ -356,9 +400,39 @@ describe('SmileDevDashboardView', () => {
       await wrapper.findAll('.sd-page-pill')[1].trigger('click')
       expect(wrapper.text()).toContain('free text')
 
-      // Logs tab
+      // Logs tab: fetches live participant console logs and filters by level/search/refresh/error
       await inspTab(wrapper, 'Logs').trigger('click')
-      expect(wrapper.text()).toContain('Issue #39')
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2/console-logs')
+      expect(wrapper.text()).toContain('Low fps')
+      expect(wrapper.text()).toContain('Task failed')
+      const levelSel = wrapper.find('select[aria-label="Filter console log level"]')
+      await levelSel.setValue('errors')
+      expect(wrapper.text()).not.toContain('Low fps')
+      expect(wrapper.text()).toContain('Task failed')
+      await levelSel.setValue('warn')
+      expect(wrapper.text()).toContain('Low fps')
+      expect(wrapper.text()).not.toContain('Task failed')
+      await levelSel.setValue('log')
+      expect(wrapper.text()).toContain('No log entries match')
+      await levelSel.setValue('all')
+      await wrapper.find('input[placeholder="Filter logs…"]').setValue('fps')
+      expect(wrapper.text()).toContain('Low fps')
+      expect(wrapper.text()).not.toContain('Task failed')
+      await wrapper.find('input[placeholder="Filter logs…"]').setValue('')
+
+      // Refresh logs error + empty states
+      routes.participantLogs = async () => {
+        throw new Error('Log store unreachable')
+      }
+      await wrapper.find('button[title="Reload console logs"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Log store unreachable')
+
+      routes.participantLogs = async () => ({ participantId: 'rec-2', batchCount: 0, errorCount: 0, warnCount: 0, entries: [] })
+      await wrapper.find('button[title="Reload console logs"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('No console logs captured for this participant')
 
       // Activity tab
       await inspTab(wrapper, 'Activity').trigger('click')
@@ -427,6 +501,11 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.text()).toContain('Private denied')
       await privBtn.trigger('click') // hide
 
+      // Clicking a linked previous participant ID selects that participant
+      await wrapper.find('.sd-link-chip').trigger('click')
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-old')
+
       // Cancel delete then fail delete
       await wrapper.find('button[title="Delete participant"]').trigger('click')
       await wrapper.findAll('.sd-insp-actions .sd-btn-ghost')[0].trigger('click')
@@ -443,6 +522,19 @@ describe('SmileDevDashboardView', () => {
       // Mode switch clears selection
       await showTab(wrapper, 'test')
       expect(wrapper.find('.workspace-empty').exists()).toBe(true)
+    })
+
+    it('renders empty states in Errors & Logs when no problems or console logs exist', async () => {
+      routes.stats = async () => ({ ...STATS, problems: [] })
+      routes.projectLogs = async () => ({ summary: { totalBatches: 0, preConsentBatches: 0, errorCount: 0, warnCount: 0 }, batches: [] })
+      const wrapper = await mountDashboard()
+      await cards(wrapper)[0].trigger('click')
+      await flushPromises()
+      await wsTab(wrapper, 'Errors').trigger('click')
+      expect(wrapper.text()).toContain('No save failures, oversize records, or runtime data warnings')
+      expect(wrapper.text()).toContain('No console log batches captured')
+      await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[1].trigger('click')
+      expect(wrapper.text()).toContain('No pre-consent console log batches captured')
     })
   })
 })

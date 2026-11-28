@@ -6,6 +6,8 @@
  * @module config
  */
 
+import { parseConsoleLogLevels } from './telemetry/console-capture.js'
+
 /**
  * The experiment's color mode setting: 'light', 'dark' or 'system' (follow the
  * participant's OS/browser preference). 'auto' is accepted for 'system'.
@@ -125,4 +127,8 @@ export default {
   windowsizerAggressive: import.meta.env.VITE_WINDOWSIZER_AGGRESSIVE === 'true',
   anonymousMode: import.meta.env.VITE_ANONYMOUS_MODE === 'true',
   unpaidStudy: import.meta.env.VITE_UNPAID_STUDY === 'true',
+  captureConsoleLogs: import.meta.env.VITE_CAPTURE_CONSOLE_LOGS === 'true',
+  consoleLogLevels: parseConsoleLogLevels(import.meta.env.VITE_CONSOLE_LOG_LEVELS),
+  consoleLogFlushInterval: envNumber(import.meta.env.VITE_CONSOLE_LOG_FLUSH_INTERVAL, 5000),
+  consoleLogMaxEntries: envNumber(import.meta.env.VITE_CONSOLE_LOG_MAX_ENTRIES, 500),
 }

@@ -277,6 +277,8 @@ export default defineNuxtModule<ModuleOptions>({
     addPlugin(resolver.resolve('./runtime/plugins/timeline.client'))
     // 5. preload: starts loading the views' files in the background (needs the timeline)
     addPlugin(resolver.resolve('./runtime/plugins/preload.client'))
+    // 6. console-capture: optional client console/exception capture (#39, needs timeline/config)
+    addPlugin(resolver.resolve('./runtime/plugins/console-capture.client'))
 
     // Register global navigation guard middleware
     addRouteMiddleware({

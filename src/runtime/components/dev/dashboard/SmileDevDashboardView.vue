@@ -40,13 +40,15 @@ const records = ref([])
 const recordsLoading = ref(false)
 const recordsError = ref(null)
 
-/** Selected project's aggregated overview stats. */
+/** Selected project's aggregated overview stats and console logs. */
 const stats = ref(null)
 const statsLoading = ref(false)
 const statsError = ref(null)
+const projectConsoleLogs = ref(null)
 
 /** Selected participant detail. */
 const selectedRecordId = ref(null)
+const inspectorInitialTab = ref('')
 const recordData = ref(null)
 const recordLoading = ref(false)
 const recordError = ref(null)
@@ -115,7 +117,7 @@ const filteredRecords = computed(() => {
   const q = recordSearch.value.trim().toLowerCase()
   const filtered = records.value.filter((r) => {
     if (statusFilter.value === 'errors') {
-      if (!r.oversize && !r.lastError) return false
+      if (!r.oversize && !r.lastError && !(r.consoleErrorCount > 0)) return false
     }
     else if (statusFilter.value !== 'all') {
       if (participantStatus(r) !== statusFilter.value) return false
@@ -134,8 +136,9 @@ const filteredRecords = computed(() => {
 })
 
 const problemCount = computed(() => {
-  if (stats.value?.problems) return stats.value.problems.length
-  return records.value.filter(r => r.oversize || r.lastError).length
+  const saveProblems = stats.value?.problems ? stats.value.problems.length : records.value.filter(r => r.oversize || r.lastError).length
+  const logErrors = projectConsoleLogs.value?.summary?.errorCount ?? 0
+  return saveProblems + logErrors
 })
 
 async function loadDbInfo() {
@@ -169,9 +172,10 @@ async function loadProjectData(projectId) {
   statsError.value = null
 
   const enc = encodeURIComponent(projectId)
-  const [recResult, statResult] = await Promise.allSettled([
+  const [recResult, statResult, logsResult] = await Promise.allSettled([
     $fetch(`/api/projects/${enc}/participants`),
     $fetch(`/api/projects/${enc}/stats`),
+    $fetch(`/api/projects/${enc}/console-logs`),
   ])
 
   if (selectedProjectId.value !== projectId) return
@@ -195,21 +199,26 @@ async function loadProjectData(projectId) {
     stats.value = null
   }
   statsLoading.value = false
+
+  projectConsoleLogs.value = logsResult.status === 'fulfilled' ? logsResult.value : null
 }
 
 async function selectProject(projectId) {
   selectedProjectId.value = projectId
   selectedRecordId.value = null
+  inspectorInitialTab.value = ''
   recordData.value = null
   recordError.value = null
   records.value = []
   stats.value = null
+  projectConsoleLogs.value = null
   await loadProjectData(projectId)
 }
 
-async function selectRecord(participantId) {
+async function selectRecord(participantId, tab = '') {
   if (!selectedProjectId.value) return
   activeWorkspaceTab.value = 'participants'
+  inspectorInitialTab.value = tab
   selectedRecordId.value = participantId
   recordData.value = null
   recordLoading.value = true
@@ -655,9 +664,9 @@ onMounted(() => {
                           :title="statusLabel(participantStatus(record))"
                         />
                         <span
-                          v-if="record.oversize || record.lastError"
+                          v-if="record.oversize || record.lastError || record.consoleErrorCount > 0"
                           class="error-dot"
-                          :title="record.lastError || 'Oversize record'"
+                          :title="record.lastError || (record.consoleErrorCount > 0 ? `${record.consoleErrorCount} console errors` : 'Oversize record')"
                         />
                       </span>
                       <span class="rec-item-meta">
@@ -678,6 +687,7 @@ onMounted(() => {
                   :loading="recordLoading"
                   :error="recordError"
                   :deleting="deletingRecord"
+                  :initial-tab="inspectorInitialTab"
                   @select-participant="selectRecord"
                   @delete="handleDeleteRecord"
                 />
@@ -688,6 +698,7 @@ onMounted(() => {
             <DashboardErrors
               v-else-if="activeWorkspaceTab === 'errors'"
               :problems="stats?.problems ?? []"
+              :console-logs="projectConsoleLogs"
               :loading="statsLoading"
               @select-participant="selectRecord"
             />

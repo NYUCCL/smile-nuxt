@@ -1,6 +1,6 @@
 import { and, eq, isNull, lt, sql } from 'drizzle-orm'
 import type { useDB } from './db'
-import { participants, privateData, consoleLogs, interactionChunks } from '../database/schema'
+import { participants, privateData, consoleLogs, interactionChunks, domReplayChunks } from '../database/schema'
 
 type DB = ReturnType<typeof useDB>
 
@@ -275,6 +275,7 @@ export async function savePrivateData(db: DB, participantId: string, incoming: J
  */
 export async function deleteParticipant(db: DB, id: string): Promise<boolean> {
   return await db.transaction(async (tx) => {
+    await tx.delete(domReplayChunks).where(eq(domReplayChunks.participantId, id))
     await tx.delete(interactionChunks).where(eq(interactionChunks.participantId, id))
     await tx.delete(consoleLogs).where(eq(consoleLogs.participantId, id))
     await tx.delete(privateData).where(eq(privateData.participantId, id))

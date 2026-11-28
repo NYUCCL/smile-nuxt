@@ -22,8 +22,10 @@ const rows = async (sql: string) => (await t.client.execute(sql)).rows as unknow
 const tables = Object.values(schema).map(table => getTableConfig(table as SQLiteTable))
 
 describe('schema.ts and the migrations agree', () => {
-  it('describes the six tables', () => {
-    expect(tables.map(table => table.name).sort()).toEqual(['console_logs', 'dev_sessions', 'interaction_chunks', 'participants', 'private_data', 'projects'].sort())
+  it('describes the seven tables', () => {
+    expect(tables.map(table => table.name).sort()).toEqual([
+      'console_logs', 'dev_sessions', 'dom_replay_chunks', 'interaction_chunks', 'participants', 'private_data', 'projects',
+    ].sort())
   })
 
   for (const table of tables) {
@@ -71,9 +73,11 @@ describe('schema.ts and the migrations agree', () => {
     await t.db.insert(schema.participants).values({ id: 'p1', projectId: 'proj', data: {}, createdAt: now, updatedAt: now })
     await t.db.insert(schema.consoleLogs).values({ projectId: 'proj', sessionId: 's', participantId: 'p1', seq: 0, entries: [], createdAt: now })
     await t.db.insert(schema.interactionChunks).values({ participantId: 'p1', route: 'task', visit: 0, seq: 0, stream: Buffer.from([1, 2]), createdAt: now })
+    await t.db.insert(schema.domReplayChunks).values({ participantId: 'p1', route: 'task', visit: 0, seq: 0, stream: Buffer.from([3, 4]), createdAt: now })
     await t.client.execute(`DELETE FROM participants WHERE id = 'p1'`)
     expect(await rows('SELECT * FROM console_logs')).toHaveLength(0)
     expect(await rows('SELECT * FROM interaction_chunks')).toHaveLength(0)
+    expect(await rows('SELECT * FROM dom_replay_chunks')).toHaveLength(0)
   })
 
   it('a chunk or a log batch sent twice is refused by its unique key', async () => {

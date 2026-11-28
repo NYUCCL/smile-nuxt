@@ -15,6 +15,13 @@
       "when": 1794865331111,
       "tag": "0001_sync_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795890000000,
+      "tag": "0002_dashboard_telemetry",
+      "breakpoints": true
     }
   ]
 }

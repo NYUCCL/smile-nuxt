@@ -426,12 +426,12 @@ describe('the project routes (scoped to this owner and repo)', () => {
       {
         id: 'b', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(7000).toISOString(),
         rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
-        dataBytes: null, saveCount: 0, oversize: false, lastError: null,
+        dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
       },
       {
         id: 'a', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(6000).toISOString(),
         rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
-        dataBytes: null, saveCount: 0, oversize: false, lastError: null,
+        dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
       },
     ])
     expect((await browser.get(`/api/projects/${enc('nyuccl:stroop:pilot:test')}/participants`)).body).toEqual([])

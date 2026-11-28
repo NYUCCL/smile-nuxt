@@ -76,6 +76,8 @@ export const consoleLogs = sqliteTable('console_logs', {
     .references(() => participants.id, { onDelete: 'cascade' }),
   seq: integer('seq').notNull(),
   entries: text('entries', { mode: 'json' }).notNull(),
+  errorCount: integer('error_count').notNull().default(0),
+  warnCount: integer('warn_count').notNull().default(0),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 }, table => [
   uniqueIndex('console_logs_session_seq_unique').on(table.sessionId, table.seq),
@@ -85,9 +87,40 @@ export const consoleLogs = sqliteTable('console_logs', {
 
 /**
  * Mouse, keyboard and other interaction streams (#40), one row per flush.
- * `stream` is the gzipped binary chunk.
+ * `stream` is the gzipped binary chunk; the integer counters hold additive
+ * per-chunk aggregates so list queries can summarize sessions without
+ * decompressing BLOBs.
  */
 export const interactionChunks = sqliteTable('interaction_chunks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  participantId: text('participant_id')
+    .notNull()
+    .references(() => participants.id, { onDelete: 'cascade' }),
+  route: text('route').notNull(),
+  visit: integer('visit').notNull(),
+  seq: integer('seq').notNull(),
+  stream: blob('stream', { mode: 'buffer' }).notNull(),
+  eventCount: integer('event_count').notNull().default(0),
+  moveCount: integer('move_count').notNull().default(0),
+  clickCount: integer('click_count').notNull().default(0),
+  centerClickCount: integer('center_click_count').notNull().default(0),
+  keyCount: integer('key_count').notNull().default(0),
+  pasteCount: integer('paste_count').notNull().default(0),
+  untrustedCount: integer('untrusted_count').notNull().default(0),
+  blurCount: integer('blur_count').notNull().default(0),
+  hiddenMs: integer('hidden_ms').notNull().default(0),
+  tStart: integer('t_start'),
+  tEnd: integer('t_end'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+}, table => [
+  uniqueIndex('interaction_chunks_unique').on(table.participantId, table.route, table.visit, table.seq),
+])
+
+/**
+ * Opt-in per-route DOM replay streams (#40, rrweb), one row per flush.
+ * `stream` is the gzipped JSON array of rrweb events.
+ */
+export const domReplayChunks = sqliteTable('dom_replay_chunks', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   participantId: text('participant_id')
     .notNull()
@@ -101,5 +134,5 @@ export const interactionChunks = sqliteTable('interaction_chunks', {
   tEnd: integer('t_end'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 }, table => [
-  uniqueIndex('interaction_chunks_unique').on(table.participantId, table.route, table.visit, table.seq),
+  uniqueIndex('dom_replay_chunks_unique').on(table.participantId, table.route, table.visit, table.seq),
 ])

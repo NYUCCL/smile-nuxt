@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import {
-  AlertTriangle, Check, Copy, Lock, Trash2, Terminal, Activity, FileJson, Table2, Info, Link2,
+  AlertTriangle, Check, Copy, Lock, Trash2, Terminal, Activity, FileJson, Table2, Info, Link2, RefreshCw,
 } from 'lucide-vue-next'
 import RouteOrder from './RouteOrder.vue'
 import {
@@ -29,6 +29,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  initialTab: {
+    type: String,
+    default: '',
+  },
 })
 
 const emit = defineEmits(['select-participant', 'delete'])
@@ -44,17 +48,76 @@ const privateLoading = ref(false)
 const privateError = ref(null)
 const privateData = ref(null)
 
+// Live participant console logs (#39), loaded on demand when Logs tab is active
+const consoleLogs = ref(null)
+const logsLoading = ref(false)
+const logsError = ref(null)
+const logLevelFilter = ref('all')
+const logSearch = ref('')
+
 // Selected page in the Data / Trials tab
 const selectedPage = ref(null)
 
-watch(() => props.record?.id, () => {
+async function loadParticipantLogs() {
+  if (!props.record?.id || !props.projectId) return
+  logsLoading.value = true
+  logsError.value = null
+  try {
+    consoleLogs.value = await $fetch(
+      `/api/projects/${encodeURIComponent(props.projectId)}/participants/${encodeURIComponent(props.record.id)}/console-logs`,
+    )
+  }
+  catch (err) {
+    logsError.value = err?.statusMessage || err?.message || 'Failed to load console logs'
+    consoleLogs.value = null
+  }
+  finally {
+    logsLoading.value = false
+  }
+}
+
+watch(() => props.record?.id, (newId) => {
   confirmDelete.value = false
   privateOpen.value = false
   privateData.value = null
   privateError.value = null
+  consoleLogs.value = null
+  logsError.value = null
   jsonTarget.value = 'data'
   selectedPage.value = null
+  if (props.initialTab) activeTab.value = props.initialTab
+  if (newId && activeTab.value === 'logs') loadParticipantLogs()
 })
+
+watch(() => props.initialTab, (tab) => {
+  if (tab) activeTab.value = tab
+})
+
+watch(activeTab, (tab) => {
+  if (tab === 'logs' && props.record?.id && consoleLogs.value === null && !logsLoading.value) {
+    loadParticipantLogs()
+  }
+})
+
+const filteredLogEntries = computed(() => {
+  const entries = consoleLogs.value?.entries ?? []
+  const q = logSearch.value.trim().toLowerCase()
+  return entries.filter((e) => {
+    if (logLevelFilter.value === 'errors' && e.type !== 'error' && e.type !== 'exception') return false
+    if (logLevelFilter.value === 'warn' && e.type !== 'warn') return false
+    if (logLevelFilter.value === 'log' && e.type !== 'log') return false
+    if (q && !String(e.message || '').toLowerCase().includes(q) && !String(e.route || '').toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
+function formatLogRelTime(ts) {
+  const start = props.record?.startedAt
+  if (typeof start === 'number' && typeof ts === 'number' && ts >= start) {
+    return `+${formatDuration(ts - start)}`
+  }
+  return formatDate(ts)
+}
 
 const dataObj = computed(() => {
   const r = props.record
@@ -583,7 +646,7 @@ async function togglePrivateData() {
           </template>
         </div>
 
-        <!-- Console Logs tab (#39 slot) -->
+        <!-- Console Logs tab (#39) -->
         <div
           v-else-if="activeTab === 'logs'"
           class="sd-insp-panel"
@@ -615,15 +678,98 @@ async function togglePrivateData() {
             </ul>
           </div>
 
-          <div class="sd-placeholder-box">
-            <div class="sd-card-title">
-              Client Console Logs (Issue #39)
+          <div class="sd-card">
+            <div class="sd-card-head">
+              <span class="sd-card-title">
+                Client Console Logs
+                <span
+                  v-if="consoleLogs"
+                  class="sd-label"
+                >({{ filteredLogEntries.length }} / {{ consoleLogs.entries.length }})</span>
+              </span>
+              <div class="sd-log-controls">
+                <input
+                  v-model="logSearch"
+                  type="text"
+                  placeholder="Filter logs…"
+                  class="sd-log-input"
+                >
+                <select
+                  v-model="logLevelFilter"
+                  aria-label="Filter console log level"
+                  class="sd-log-select"
+                >
+                  <option value="all">
+                    All levels
+                  </option>
+                  <option value="errors">
+                    Errors &amp; exceptions
+                  </option>
+                  <option value="warn">
+                    Warnings
+                  </option>
+                  <option value="log">
+                    Logs
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  class="sd-btn-ghost"
+                  :disabled="logsLoading"
+                  title="Reload console logs"
+                  @click="loadParticipantLogs"
+                >
+                  <RefreshCw
+                    class="size-3"
+                    :class="{ 'animate-spin': logsLoading }"
+                  />
+                </button>
+              </div>
             </div>
-            <p class="sd-help">
-              Captured <code>console.log</code>, <code>console.warn</code>, <code>console.error</code>,
-              and uncaught exceptions from this participant's session will appear here on the shared
-              session timeline once console log capture is wired up.
+
+            <p
+              v-if="logsError"
+              class="sd-help is-error"
+            >
+              {{ logsError }}
             </p>
+            <p
+              v-else-if="logsLoading && !consoleLogs"
+              class="sd-help"
+            >
+              Loading console logs…
+            </p>
+            <p
+              v-else-if="(consoleLogs?.entries?.length ?? 0) === 0"
+              class="sd-help"
+            >
+              No console logs captured for this participant. Enable <code>VITE_CAPTURE_CONSOLE_LOGS=true</code> to record client logs.
+            </p>
+            <p
+              v-else-if="filteredLogEntries.length === 0"
+              class="sd-help"
+            >
+              No log entries match the current filter.
+            </p>
+            <div
+              v-else
+              class="sd-log-entries"
+            >
+              <div
+                v-for="(entry, i) in filteredLogEntries"
+                :key="`${entry.sessionId}-${entry.seq}-${i}`"
+                class="sd-log-item"
+                :class="`is-${entry.type}`"
+              >
+                <span class="sd-log-time">{{ formatLogRelTime(entry.time) }}</span>
+                <span class="sd-log-level">{{ entry.type }}</span>
+                <span
+                  v-if="entry.route"
+                  class="sd-log-route"
+                >{{ entry.route }}</span>
+                <span class="sd-log-msg">{{ entry.message }}</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1123,5 +1269,103 @@ async function togglePrivateData() {
   border-radius: var(--sd-radius);
   max-height: 320px;
   overflow: auto;
+}
+
+.sd-log-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.sd-log-input,
+.sd-log-select {
+  height: 22px;
+  padding: 0 0.4rem;
+  font-size: var(--sd-font-xs);
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+  color: var(--sd-text);
+}
+
+.sd-log-input {
+  width: 130px;
+}
+
+.sd-log-entries {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  background: var(--sd-bg);
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.sd-log-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--sd-line);
+  border-left: 2px solid transparent;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--sd-font-xs);
+  line-height: 1.4;
+}
+
+.sd-log-item:last-child {
+  border-bottom: none;
+}
+
+.sd-log-item.is-error,
+.sd-log-item.is-exception {
+  background: var(--sd-log-error-bg);
+  border-left-color: var(--sd-log-error);
+}
+
+.sd-log-item.is-warn {
+  background: var(--sd-log-warn-bg);
+  border-left-color: var(--sd-log-warn);
+}
+
+.sd-log-time {
+  color: var(--sd-text-muted);
+  flex: 0 0 auto;
+}
+
+.sd-log-level {
+  text-transform: uppercase;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--sd-text-muted);
+  flex: 0 0 auto;
+}
+
+.sd-log-item.is-error .sd-log-level,
+.sd-log-item.is-exception .sd-log-level {
+  color: var(--sd-log-error);
+}
+
+.sd-log-item.is-warn .sd-log-level {
+  color: var(--sd-log-warn);
+}
+
+.sd-log-route {
+  font-size: 10px;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: var(--sd-panel);
+  color: var(--sd-text-muted);
+  flex: 0 0 auto;
+}
+
+.sd-log-msg {
+  color: var(--sd-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+  min-width: 0;
 }
 </style>
