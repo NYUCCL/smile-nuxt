@@ -86,7 +86,19 @@ def page_data_to_df(participants: list[Participant], page_name: str) -> pl.DataF
     """Extract specific page data into a DataFrame.
 
     Extracts data from pageData_<page_name> fields and flattens
-    the visit-based structure.
+    the visit-based structure, one row per recorded entry.
+
+    Besides the recorded fields, each row has:
+
+    - participant_id
+    - visit, index: the visit (one load of the page) and the entry's position
+      within it. A page reload starts a new visit, so index restarts there.
+    - sitting, sitting_index: the sitting (one attempt at the page, with its
+      reloads merged) and the entry's position within it. Sort or group by
+      these to get the trial order. See Participant.page_visits().
+    - timestamp: when the entry was recorded, if available.
+
+    A recorded field with one of these names replaces that column.
 
     Args:
         participants: List of Participant objects.
@@ -97,34 +109,43 @@ def page_data_to_df(participants: list[Participant], page_name: str) -> pl.DataF
     """
     all_rows = []
     for p in participants:
-        page_data = p.get_page_data(page_name)
-        if not page_data:
-            continue
-
-        # Handle visit-based structure (visit_0, visit_1, etc.)
-        for visit_key, visit_data in page_data.items():
-            if not visit_key.startswith("visit_"):
-                continue
-
-            visit_num = int(visit_key.split("_")[1])
-            data_list = visit_data.get("data", [])
-            timestamps = visit_data.get("timestamps", [])
-
-            for i, data in enumerate(data_list):
-                row: dict[str, Any] = {
-                    "participant_id": p.id,
-                    "visit": visit_num,
-                    "index": i,
-                }
-                if i < len(timestamps):
-                    row["timestamp"] = timestamps[i]
-                row.update(data)
-                all_rows.append(row)
+        for info, data in p._page_data_rows(page_name):
+            all_rows.append({"participant_id": p.id, **info, **data})
 
     if not all_rows:
         return pl.DataFrame()
 
     return pl.DataFrame(all_rows)
+
+
+def reloads_to_df(
+    participants: list[Participant], page_name: str | None = None
+) -> pl.DataFrame:
+    """List page reloads across participants, one row per reload.
+
+    Args:
+        participants: List of Participant objects.
+        page_name: Limit to one page. If None, every page is checked.
+
+    Returns:
+        DataFrame with participant_id, page, visit, sitting, timestamp and
+        gap_ms (see Participant.reloads(), which also says what else is
+        counted as a reload). Empty if nobody reloaded.
+    """
+    rows = [
+        {"participant_id": p.id, **reload}
+        for p in participants
+        for reload in p.reloads(page_name)
+    ]
+    schema = {
+        "participant_id": pl.String,
+        "page": pl.String,
+        "visit": pl.Int64,
+        "sitting": pl.Int64,
+        "timestamp": pl.Int64,
+        "gap_ms": pl.Int64,
+    }
+    return pl.DataFrame(rows, schema=schema)
 
 
 def conditions_to_df(participants: list[Participant]) -> pl.DataFrame:

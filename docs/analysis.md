@@ -235,13 +235,19 @@ quiz_df = data.to_page_data_df("quiz")
 The resulting DataFrame includes automatic columns:
 
 - `participant_id`: The participant's ID in the database
-- `visit`: The visit number (0-indexed) if the participant visited the page
-  multiple times
-- `index`: The index of this entry within the visit (for multiple records per
-  visit)
+- `visit`: The visit number (0-indexed). Each load of the page is a visit, so
+  a page reload starts a new one
+- `index`: The index of this entry within the visit. It restarts at 0 in each
+  visit
+- `sitting`: The sitting number (0-indexed). A sitting is one attempt at the
+  page, with its reloads merged (see
+  [Visits and sittings](#visits-and-sittings))
+- `sitting_index`: The index of this entry within the sitting. It keeps
+  counting across reloads, so it gives the trial order
 - `timestamp`: When the data was recorded (if available)
 
-Plus all the fields you recorded in each data entry.
+Plus all the fields you recorded in each data entry. If you record a field
+with one of these names, your field replaces the column.
 
 #### Understanding the Visit Structure
 
@@ -269,11 +275,12 @@ first_visit = participant.get_form("experiment", visit=0)
 all_visits = participant.get_form("experiment", all_visits=True)
 ```
 
-::: warning Reloading the page starts a new visit
-If a participant reloads the page partway through a view, they continue where
-they left off (the stepper restores their position), but everything they record
-after the reload goes into the next visit. A Stroop task with 9 trials,
-reloaded after trial 4, is saved as:
+#### Visits and sittings
+
+Each load of a page is a **visit**. If a participant reloads the page partway
+through a view, they continue where they left off (the stepper restores their
+position), but everything they record after the reload goes into the next
+visit. A Stroop task with 9 trials, reloaded after trial 4, is saved as:
 
 ```python
 # {
@@ -282,13 +289,79 @@ reloaded after trial 4, is saved as:
 # }
 ```
 
-No data is lost, but one sitting of the task can span several visits. When you
-analyze a task that participants complete once, combine all of its visits
-(for example with `get_page_data_entries()` or the `visit` column of
-`to_page_data_df()`) rather than reading only `visit_0`. More than one visit to
-such a view usually means the participant was interrupted, which can be
-useful for quality control.
+No data is lost, but `index` restarts at 0 in `visit_1`, and `visit_1` is not
+a second attempt at the task. A participant who fails a quiz, goes back to the
+instructions and takes the quiz again also has a `visit_0` and a `visit_1`,
+and there `visit_1` is a second attempt.
+
+`smiledata` tells the two apart with `routeOrder`. Visits that follow each
+other with no other page in between are grouped into one **sitting**. Leaving
+the page and coming back starts a new sitting.
+
+| | `visit` | `index` | `sitting` | `sitting_index` |
+| --- | --- | --- | --- | --- |
+| Stroop trials 1–4 | 0 | 0–3 | 0 | 0–3 |
+| Stroop trials 5–9, after the reload | 1 | 0–4 | 0 | 4–8 |
+| Quiz, first attempt | 0 | 0 | 0 | 0 |
+| Quiz, second attempt | 1 | 0 | 1 | 0 |
+
+Use the sitting columns when you want attempts and trial order:
+
+```python
+df = data.to_page_data_df("stroop")
+
+# Trials in the order the participant did them
+df = df.sort(["participant_id", "sitting", "sitting_index"])
+
+# Only the first attempt at a task participants can repeat
+first = df.filter(pl.col("sitting") == 0)
+```
+
+To see how a participant's visits were grouped:
+
+```python
+participant.page_visits("stroop")
+# [{"visit": 0, "sitting": 0, "resumed": False, "timestamp": ..., "n_entries": 4},
+#  {"visit": 1, "sitting": 0, "resumed": True,  "timestamp": ..., "n_entries": 5}]
+```
+
+`resumed` is `True` for a visit that carries on the sitting of the visit before
+it. A visit that isn't in `routeOrder` counts as its own sitting.
+
+::: info What counts as a reload
+A resumed visit is nearly always a page reload. The one other cause is a
+return from a page that isn't recorded in `routeOrder`: pages marked
+`allowAlways`, such as the withdraw page, are left out of it once the
+participant is in the study. A participant who opens the withdraw page during
+a task and comes back therefore looks the same in the data as one who
+reloaded. Both stay in the same sitting, and both are listed by
+`reloads_df()` below.
 :::
+
+#### Finding participants who reloaded
+
+A reload during a task usually means the participant was interrupted, which
+can matter for quality control. `reloads_df()` lists every reload, one row
+each:
+
+```python
+reloads = data.reloads_df()          # every page
+reloads = data.reloads_df("stroop")  # one page
+# columns: participant_id, page, visit, sitting, timestamp, gap_ms
+
+# Reloads per participant during the task
+reloads.group_by("participant_id").len()
+
+# Leave out anyone who reloaded during the task
+interrupted = reloads["participant_id"].unique()
+clean = df.filter(~pl.col("participant_id").is_in(interrupted))
+```
+
+`gap_ms` is the time between the last entry recorded before the reload and the
+first one recorded after it. It includes the time the participant would have
+spent on that trial anyway, so read it as an upper bound on the time lost. It
+is empty when nothing was recorded on one side of the reload.
+`participant.reloads()` gives the same list for one participant.
 
 ### Organizing Data for DataFrame Extraction
 
@@ -447,19 +520,26 @@ value = participant.get("customField", default=None)
 #### Flexible Form Data Access
 
 The `get_form()` method provides flexible access to form data with support for
-multiple visits (useful when participants can retake a quiz or revisit a form):
+multiple attempts (useful when participants can retake a quiz or revisit a form):
 
 ```python
 # Get the most recent submission (default)
 demographics = participant.get_form("demograph")
 
-# Get a specific visit (0-indexed)
-first_quiz_attempt = participant.get_form("quiz", visit=0)
-second_quiz_attempt = participant.get_form("quiz", visit=1)
+# Get a specific attempt (0-indexed)
+first_quiz_attempt = participant.get_form("quiz", sitting=0)
+second_quiz_attempt = participant.get_form("quiz", sitting=1)
 
-# Get all attempts as a list (with visit/index metadata)
-all_quiz_attempts = participant.get_form("quiz", all_visits=True)
+# Get everything recorded, as a list (with visit/sitting metadata)
+all_quiz_entries = participant.get_form("quiz", all_visits=True)
+
+# Get a specific visit (0-indexed)
+first_quiz_visit = participant.get_form("quiz", visit=0)
 ```
+
+Use `sitting` for attempts, not `visit`: a page reload also starts a new
+visit, so `visit=1` can be the first attempt continued after a reload (see
+[Visits and sittings](#visits-and-sittings)).
 
 #### Page Data Access
 
@@ -472,7 +552,14 @@ page_data = participant.get_page_data("experiment")
 
 # All entries flattened into a list
 entries = participant.get_page_data_entries("experiment")
-# Returns: [{"visit": 0, "index": 0, "timestamp": ..., ...}, ...]
+# Returns: [{"visit": 0, "index": 0, "sitting": 0, "sitting_index": 0,
+#            "timestamp": ..., ...}, ...]
+
+# Each visit to a page, grouped into sittings
+visits = participant.page_visits("experiment")
+
+# Page reloads (all pages, or one)
+reloads = participant.reloads()
 
 # Get all pageData_* fields
 all_page_data = participant.get_all_page_data()
@@ -493,6 +580,8 @@ print(participant.route_order_summary())
 #    4. feedback                       45.2s
 #    5. thanks                         current
 #   Total:                           6m 26.1s
+# A line ending in "(reload)" is the same page as the line above it: a reload,
+# or a return from a page that isn't recorded (see "Visits and sittings").
 
 # Visual subway-style timeline
 ax = participant.plot_route_order()

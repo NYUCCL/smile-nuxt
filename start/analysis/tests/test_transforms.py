@@ -1,7 +1,6 @@
 """Tests for data transformation functions."""
 
 import polars as pl
-import pytest
 
 from smiledata import Participant
 from smiledata.transforms import (

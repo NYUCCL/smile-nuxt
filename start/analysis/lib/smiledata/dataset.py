@@ -8,6 +8,7 @@ from typing import Any, overload
 import polars as pl
 
 from .participant import Participant
+from .transforms import page_data_to_df, reloads_to_df
 
 
 class SmileDataset:
@@ -238,8 +239,14 @@ class SmileDataset:
     def to_page_data_df(self, page_name: str) -> pl.DataFrame:
         """Create DataFrame from specific page data across all participants.
 
-        Extracts data from pageData_<page_name> fields and flattens
-        the visit-based structure.
+        One row per recorded entry. Besides the recorded fields, each row has
+        participant_id, visit, index, sitting, sitting_index and timestamp.
+
+        A page reload starts a new visit, and index restarts at 0 there. The
+        sitting columns merge reloads back together: sitting numbers the
+        attempts at the page, and sitting_index is the entry's position
+        within the attempt. For the trial order, sort by
+        ["participant_id", "sitting", "sitting_index"].
 
         Args:
             page_name: The page/route name (without 'pageData_' prefix).
@@ -247,36 +254,22 @@ class SmileDataset:
         Returns:
             DataFrame with page data from all participants.
         """
-        all_rows = []
-        for p in self._participants:
-            page_data = p.get_page_data(page_name)
-            if not page_data:
-                continue
+        return page_data_to_df(self._participants, page_name)
 
-            # Handle visit-based structure (visit_0, visit_1, etc.)
-            for visit_key, visit_data in page_data.items():
-                if not visit_key.startswith("visit_"):
-                    continue
+    def reloads_df(self, page_name: str | None = None) -> pl.DataFrame:
+        """List page reloads across participants, one row per reload.
 
-                visit_num = int(visit_key.split("_")[1])
-                data_list = visit_data.get("data", [])
-                timestamps = visit_data.get("timestamps", [])
+        Useful for finding participants who were interrupted during a task.
 
-                for i, data in enumerate(data_list):
-                    row = {
-                        "participant_id": p.id,
-                        "visit": visit_num,
-                        "index": i,
-                    }
-                    if i < len(timestamps):
-                        row["timestamp"] = timestamps[i]
-                    row.update(data)
-                    all_rows.append(row)
+        Args:
+            page_name: Limit to one page. If None, every page is checked.
 
-        if not all_rows:
-            return pl.DataFrame()
-
-        return pl.DataFrame(all_rows)
+        Returns:
+            DataFrame with participant_id, page, visit, sitting, timestamp
+            and gap_ms (see Participant.reloads(), which also says what else
+            is counted as a reload). Empty if nobody reloaded.
+        """
+        return reloads_to_df(self._participants, page_name)
 
     def __repr__(self) -> str:
         """String representation of the dataset."""

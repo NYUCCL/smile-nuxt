@@ -1,7 +1,6 @@
 """Tests for Participant class."""
 
 import polars as pl
-import pytest
 
 from smiledata import Participant
 

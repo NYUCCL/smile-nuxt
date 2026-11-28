@@ -7,6 +7,16 @@ from typing import Any
 import polars as pl
 
 
+def _visit_keys(page_data: dict[str, Any]) -> list[tuple[int, str]]:
+    """The visit_N keys of a pageData field as (N, key), in visit order."""
+    keys = []
+    for key in page_data:
+        prefix, _, num = key.partition("_")
+        if prefix == "visit" and num.isdigit():
+            keys.append((int(num), key))
+    return sorted(keys)
+
+
 class Participant:
     """Represents a single participant's data from a Smile experiment.
 
@@ -89,7 +99,7 @@ class Participant:
     def quiz(self) -> dict[str, Any] | None:
         """Quiz data (final attempt), or None if not collected.
 
-        Returns the last quiz attempt. Use get_form('quiz', visit=...) or
+        Returns the last quiz attempt. Use get_form('quiz', sitting=...) or
         get_form('quiz', all_visits=True) to get specific or all attempts.
         """
         return self._get_last_page_data_entry("quiz")
@@ -99,21 +109,37 @@ class Participant:
         form_name: str,
         visit: int | None = None,
         all_visits: bool = False,
+        sitting: int | None = None,
     ) -> dict[str, Any] | list[dict[str, Any]] | None:
-        """Get form data with flexible access to visits.
+        """Get form data with flexible access to visits and sittings.
+
+        A visit is one load of the page, so a page reload starts a new visit.
+        A sitting is one attempt at the page: the visits that follow each
+        other with no other page in between (see page_visits()). To get the
+        Nth attempt at a quiz, use sitting=N, not visit=N.
 
         Args:
             form_name: Form/page name (e.g., 'demograph', 'device', 'feedback', 'quiz').
             visit: If specified, get data from this specific visit number (0-indexed).
             all_visits: If True, return all entries from all visits as a list.
+            sitting: If specified, get data from this sitting (0-indexed).
 
         Returns:
-            - If all_visits=True: List of all entries with visit/index metadata.
-            - If visit is specified: The entry from that visit, or None.
+            - If all_visits=True: List of all entries with visit/sitting metadata.
+            - If sitting is specified: The last entry of that sitting, or None.
+            - If visit is specified: The last entry from that visit, or None.
             - Otherwise: The most recent entry (last visit, last item).
         """
         if all_visits:
             return self.get_page_data_entries(form_name)
+
+        if sitting is not None:
+            entries = [
+                e
+                for e in self._page_data_rows(form_name)
+                if e[0]["sitting"] == sitting
+            ]
+            return dict(entries[-1][1]) if entries else None
 
         if visit is not None:
             return self._get_visit_entry(form_name, visit)
@@ -154,6 +180,164 @@ class Participant:
         data_list = last_visit.get("data", [])
         return data_list[-1] if data_list else None
 
+    def page_visits(self, page_name: str) -> list[dict[str, Any]]:
+        """List every visit to a page, grouped into sittings.
+
+        Each load of a page is a visit, and the data recorded during it is
+        stored under visit_N. A page reload therefore starts a new visit, even
+        though the participant carries on where they were. A sitting groups
+        the visits that belong to one attempt at the page: visits that follow
+        each other in routeOrder with no other page in between belong to the
+        same sitting. Leaving the page and coming back starts a new one.
+
+        A visit that resumes a sitting is nearly always a page reload. The
+        one other cause is a return from a page that is not recorded in
+        routeOrder: pages marked allowAlways, such as the withdraw page, are
+        left out of it once the participant is in the study. The data cannot
+        tell these two apart.
+
+        Args:
+            page_name: The page name (without 'pageData_' prefix).
+
+        Returns:
+            One dict per visit, in order, with:
+            - visit: the visit number (matches the visit_N key).
+            - sitting: the sitting number (0-indexed).
+            - resumed: True if this visit carries on the sitting of the visit
+              before it (a reload; see above), False if it starts a sitting.
+            - timestamp: when the visit began (epoch ms), or None if the
+              visit is not in routeOrder.
+            - n_entries: how many data entries were recorded during it.
+
+            A visit that is not in routeOrder (data exported without it, or
+            recorded under another page's name) counts as its own sitting.
+        """
+        page_data = self.get_page_data(page_name) or {}
+        recorded = {
+            num: len((page_data.get(key) or {}).get("data", []))
+            for num, key in _visit_keys(page_data)
+        }
+
+        # (timestamp, resumed) for each time the page appears in routeOrder.
+        # recordPageData() numbers visits by counting these, so the Nth
+        # appearance is visit N.
+        loads = []
+        previous = None
+        for entry in self.route_order:
+            route = entry.get("route")
+            if route == page_name:
+                loads.append((entry.get("timestamp"), previous == page_name))
+            previous = route
+
+        n_visits = max(len(loads), max(recorded, default=-1) + 1)
+        visits = []
+        sitting = -1
+        for visit in range(n_visits):
+            timestamp, resumed = loads[visit] if visit < len(loads) else (None, False)
+            if not resumed:
+                sitting += 1
+            visits.append(
+                {
+                    "visit": visit,
+                    "sitting": sitting,
+                    "resumed": resumed,
+                    "timestamp": timestamp,
+                    "n_entries": recorded.get(visit, 0),
+                }
+            )
+        return visits
+
+    def reloads(self, page_name: str | None = None) -> list[dict[str, Any]]:
+        """List the page reloads, for one page or for all of them.
+
+        These are the visits page_visits() marks as resumed. A return from a
+        page that is not recorded in routeOrder (an allowAlways page such as
+        withdraw) is listed here too, because the data cannot tell it apart
+        from a reload.
+
+        Args:
+            page_name: The page name (without 'pageData_' prefix). If None,
+                every page in routeOrder is checked.
+
+        Returns:
+            One dict per reload, with:
+            - page: the page name.
+            - visit: the visit the reload started.
+            - sitting: the sitting it belongs to.
+            - timestamp: when the page loaded again (epoch ms).
+            - gap_ms: time between the last entry recorded before the reload
+              and the first one recorded after it, or None if either is
+              missing. This includes the time the participant would have
+              spent on that step anyway, so it is an upper bound on the time
+              lost. When a page is reloaded several times with nothing
+              recorded in between, the gap is on the last of those reloads.
+        """
+        if page_name is not None:
+            pages = [page_name]
+        else:
+            pages = list(dict.fromkeys(r.get("route") for r in self.route_order))
+
+        result = []
+        for page in pages:
+            if not page:
+                continue
+            page_data = self.get_page_data(page) or {}
+            last_before: int | float | None = None
+            current_sitting = None
+            for v in self.page_visits(page):
+                if v["sitting"] != current_sitting:
+                    current_sitting = v["sitting"]
+                    last_before = None
+                stamps = (page_data.get(f"visit_{v['visit']}") or {}).get("timestamps", [])
+                if v["resumed"]:
+                    gap = None
+                    if stamps and last_before is not None:
+                        gap = stamps[0] - last_before
+                    result.append(
+                        {
+                            "page": page,
+                            "visit": v["visit"],
+                            "sitting": v["sitting"],
+                            "timestamp": v["timestamp"],
+                            "gap_ms": gap,
+                        }
+                    )
+                if stamps:
+                    last_before = stamps[-1]
+        return result
+
+    def _page_data_rows(
+        self, page_name: str
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Every entry recorded on a page, as (info, data) pairs in order.
+
+        info has visit, index, sitting, sitting_index and, when there is one,
+        timestamp. data is the entry as recorded (not copied).
+        """
+        page_data = self.get_page_data(page_name)
+        if not page_data:
+            return []
+
+        sittings = {v["visit"]: v["sitting"] for v in self.page_visits(page_name)}
+        counts: dict[int, int] = {}
+        rows = []
+        for visit_num, visit_key in _visit_keys(page_data):
+            visit_data = page_data.get(visit_key) or {}
+            timestamps = visit_data.get("timestamps", [])
+            sitting = sittings[visit_num]
+            for i, data in enumerate(visit_data.get("data", [])):
+                info: dict[str, Any] = {
+                    "visit": visit_num,
+                    "index": i,
+                    "sitting": sitting,
+                    "sitting_index": counts.get(sitting, 0),
+                }
+                counts[sitting] = info["sitting_index"] + 1
+                if i < len(timestamps):
+                    info["timestamp"] = timestamps[i]
+                rows.append((info, data if isinstance(data, dict) else {"value": data}))
+        return rows
+
     def get_page_data_entries(
         self, page_name: str, include_visit_info: bool = True
     ) -> list[dict[str, Any]]:
@@ -161,36 +345,21 @@ class Participant:
 
         Args:
             page_name: The page name (without 'pageData_' prefix).
-            include_visit_info: If True, add 'visit' and 'index' fields to each entry.
+            include_visit_info: If True, add these fields to each entry:
+                'visit' and 'index' (the position within the visit), 'sitting'
+                and 'sitting_index' (the position within the sitting, which
+                keeps counting across page reloads; see page_visits()), and
+                'timestamp'.
 
         Returns:
-            List of all data entries, ordered by visit then index.
+            List of all data entries, in the order they were recorded.
         """
-        page_data = self.get_page_data(page_name)
-        if not page_data:
-            return []
-
         entries = []
-        visit_keys = sorted(
-            [k for k in page_data.keys() if k.startswith("visit_")],
-            key=lambda k: int(k.split("_")[1]),
-        )
-
-        for visit_key in visit_keys:
-            visit_num = int(visit_key.split("_")[1])
-            visit_data = page_data.get(visit_key, {})
-            data_list = visit_data.get("data", [])
-            timestamps = visit_data.get("timestamps", [])
-
-            for i, data in enumerate(data_list):
-                entry = dict(data)
-                if include_visit_info:
-                    entry["visit"] = visit_num
-                    entry["index"] = i
-                    if i < len(timestamps):
-                        entry["timestamp"] = timestamps[i]
-                entries.append(entry)
-
+        for info, data in self._page_data_rows(page_name):
+            entry = dict(data)
+            if include_visit_info:
+                entry.update(info)
+            entries.append(entry)
         return entries
 
     @property
@@ -320,7 +489,12 @@ class Participant:
         return self._data
 
     def route_order_summary(self) -> str:
-        """Get a text summary of routes visited with time spent."""
+        """Get a text summary of routes visited with time spent.
+
+        A line marked (reload) is the same page as the line above it: a page
+        reload, or a return from a page that is not recorded in routeOrder
+        (see page_visits()).
+        """
         routes = self.route_order
         if not routes:
             return "No route data available"
@@ -340,7 +514,9 @@ class Participant:
             else:
                 time_str = f"{time_delta_sec:.1f}s"
 
-            lines.append(f"  {i + 1:2}. {route_name:<25} {time_str:>10}")
+            reloaded = i > 0 and routes[i - 1].get("route") == route_name
+            mark = "  (reload)" if reloaded else ""
+            lines.append(f"  {i + 1:2}. {route_name:<25} {time_str:>10}{mark}")
 
         total_sec = total_ms / 1000
         if total_sec >= 60:
