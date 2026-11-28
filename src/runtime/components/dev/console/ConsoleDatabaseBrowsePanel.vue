@@ -1,5 +1,5 @@
 <script setup>
-import { House } from 'lucide-vue-next'
+import { ChevronRight, House } from 'lucide-vue-next'
 /**
  * @fileoverview Database browsing panel component
  * Provides a hierarchical navigation interface for exploring data structures
@@ -122,33 +122,36 @@ function panel_jump(index) {
 <template>
   <!-- Database browsing panel with breadcrumb navigation and three-panel layout -->
   <div class="h-full p-0 m-0 flex flex-col">
-    <!-- Breadcrumb navigation bar -->
-    <Breadcrumb class="sd-controlbar sd-mono">
-      <BreadcrumbList>
-        <template
-          v-for="(option, index) in browse_panels.path"
-          :key="index"
-        >
-          <template v-if="option !== null">
-            <BreadcrumbItem>
-              <BreadcrumbLink
-                as="button"
-                class="flex items-center text-xs"
-                @click="panel_jump(index)"
-              >
-                <template v-if="option == '/'">
-                  <House class="size-3.5" />
-                </template>
-                <template v-else>
-                  {{ option }}
-                </template>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator v-if="index < n_active_panels - 1" />
-          </template>
-        </template>
-      </BreadcrumbList>
-    </Breadcrumb>
+    <!-- The path through the keys -->
+    <div class="sd-controlbar sd-tel-bar">
+      <div class="sd-tel-status">
+        <span class="sd-tel-stat">
+          Data:
+        </span>
+        <nav aria-label="Path">
+          <ol class="sd-tel-crumbs">
+            <template
+              v-for="(option, index) in browse_panels.path"
+              :key="index"
+            >
+              <li v-if="option !== null">
+                <button
+                  type="button"
+                  :aria-label="option == '/' ? 'Top' : undefined"
+                  @click="panel_jump(index)"
+                >
+                  <House v-if="option == '/'" />
+                  <template v-else>
+                    {{ option }}
+                  </template>
+                </button>
+                <ChevronRight v-if="index < n_active_panels - 1" />
+              </li>
+            </template>
+          </ol>
+        </nav>
+      </div>
+    </div>
 
     <!-- Three-panel layout for hierarchical data navigation -->
     <div class="flex flex-1 overflow-hidden">

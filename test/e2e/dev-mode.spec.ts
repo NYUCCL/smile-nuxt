@@ -230,8 +230,8 @@ test.describe('Dev mode', () => {
     // Parse initial dimensions
     const [w, h] = initialText!.split('x').map(s => s.trim())
 
-    // Click rotate button (RotateCcw icon)
-    const rotateBtn = page.locator('.device-controls').getByRole('button').filter({ has: page.locator('svg.lucide-rotate-ccw') })
+    // Click rotate button (RotateCcwSquare icon)
+    const rotateBtn = page.locator('.device-controls').getByRole('button').filter({ has: page.locator('svg.lucide-rotate-ccw-square') })
     await rotateBtn.click()
 
     // Dimensions should be swapped

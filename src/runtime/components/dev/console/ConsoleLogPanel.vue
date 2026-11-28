@@ -1,15 +1,13 @@
 <script setup>
-import { ChevronRight, Clock, Database, GitBranch, Settings, Timer } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 /**
  * @fileoverview Console log panel component
  * Displays application logs with filtering and search capabilities
  */
 
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import useLog from '../../../stores/log'
 import useAPI from '../../../composables/useAPI'
-
-// Import shadcn/ui components
 
 /**
  * Initialize the API instance for accessing store and configuration
@@ -67,307 +65,216 @@ function filter_log(msg) {
 }
 
 /**
- * Get the background CSS class for a log message based on its type
- * @param {object} msg - Log message object
- * @param {string} msg.type - Log type
- * @returns {string} CSS class name for background styling
+ * The messages to list: the current view's or the whole history, less what
+ * the search and the filter leave out. Oldest first.
  */
-function getBgClass(msg) {
-  // A row per message; warnings, errors and successes get a tint and a mark
-  return {
-    warn: 'sd-log-warn',
-    error: 'sd-log-error',
-    success: 'sd-log-ok',
-    debug: 'sd-log-debug',
-  }[msg.type] ?? ''
+const messages = computed(() => (current_view_only.value ? log.page_history : log.history).filter(filter_log))
+
+/** How many of the listed messages are warnings and errors, for the bar */
+const counts = computed(() => ({
+  warn: messages.value.filter(m => m.type === 'warn').length,
+  error: messages.value.filter(m => m.type === 'error').length,
+}))
+
+/**
+ * The time as HH:MM:SS, as the other console panels show it. The log keeps a
+ * locale string ("3:09:20 PM EST"); anything else is shown as it is.
+ * @param {string} time - The message's time
+ * @returns {string} The time to show
+ */
+function formatTime(time) {
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})\s*([AP]M)\b/i.exec(String(time ?? ''))
+  if (!m) return String(time ?? '')
+  const hour = (Number(m[1]) % 12) + (m[4].toUpperCase() === 'PM' ? 12 : 0)
+  return `${String(hour).padStart(2, '0')}:${m[2]}:${m[3]}`
+}
+
+/**
+ * Splits "ROUTER GUARD: going to /consent" into where it came from and the
+ * rest, so the source can be shown as a tag.
+ * @param {string} message - The logged message
+ * @returns {{ source: string|null, text: string }} The parts
+ */
+function parts(message) {
+  const m = /^([A-Z][A-Z ]*[A-Z])\s*:\s*/.exec(message)
+  return m ? { source: m[1], text: message.slice(m[0].length) } : { source: null, text: message }
+}
+
+/** The rows whose trace (where the message was logged) is open */
+const expanded = ref(new Set())
+function toggle(idx) {
+  const next = new Set(expanded.value)
+  if (next.has(idx)) next.delete(idx)
+  else next.add(idx)
+  expanded.value = next
 }
 </script>
 
 <template>
-  <!-- Console log panel with controls and log display -->
+  <!-- Narrative log: its state and controls, over the messages -->
   <div class="h-full p-0 m-0 overflow-hidden">
-    <!-- Control bar with filters and search -->
-    <div class="sd-controlbar justify-end">
-      <div class="flex items-center justify-end gap-4">
-        <!-- Since last view toggle -->
-        <div class="flex items-center gap-2">
-          <Label class="sd-label font-normal">Since last view</Label>
-          <Switch
-            v-model="api.store.dev.lastViewLimit"
-            size="sm"
-          />
-        </div>
+    <div class="sd-controlbar sd-tel-bar">
+      <div class="sd-tel-status">
+        <span class="sd-tel-dot is-active" />
+        <span class="sd-tel-stat">
+          Log: <strong>{{ current_view_only ? 'This view' : 'All views' }}</strong>
+        </span>
+        <span class="sd-tel-chip">
+          {{ messages.length }} {{ messages.length === 1 ? 'message' : 'messages' }}
+        </span>
+        <span
+          v-if="counts.error > 0"
+          class="sd-tel-chip is-error"
+        >
+          {{ counts.error }} {{ counts.error === 1 ? 'error' : 'errors' }}
+        </span>
+        <span
+          v-if="counts.warn > 0"
+          class="sd-tel-chip is-warn"
+        >
+          {{ counts.warn }} {{ counts.warn === 1 ? 'warning' : 'warnings' }}
+        </span>
+      </div>
 
-        <!-- Search input -->
-        <div class="flex items-center gap-2">
-          <Label class="sd-label font-normal">Search</Label>
-          <Input
-            v-model="api.store.dev.searchParams"
-            placeholder="Filter text"
-            class="sd-field w-32"
-          />
-        </div>
-
-        <!-- Log type filter -->
-        <div class="flex items-center gap-2">
-          <Label class="sd-label font-normal">Filter</Label>
-          <Select v-model="api.store.dev.logFilter">
-            <SelectTrigger class="sd-field">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="All">
-                All
-              </SelectItem>
-              <SelectItem value="Current page only">
-                Current page only
-              </SelectItem>
-              <SelectItem value="Debug only">
-                Debug only
-              </SelectItem>
-              <SelectItem value="Warnings and Errors only">
-                Warnings and Errors only
-              </SelectItem>
-              <SelectItem value="Warnings only">
-                Warnings only
-              </SelectItem>
-              <SelectItem value="Errors only">
-                Errors only
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <!-- Notification filter -->
-        <div class="flex items-center gap-2">
-          <Label class="sd-label font-normal">Notifications</Label>
-          <Select v-model="api.store.dev.notificationFilter">
-            <SelectTrigger class="sd-field">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="All">
-                All
-              </SelectItem>
-              <SelectItem value="None">
-                None
-              </SelectItem>
-              <SelectItem value="Warnings and Errors">
-                Warnings and Errors
-              </SelectItem>
-              <SelectItem value="Warnings only">
-                Warnings only
-              </SelectItem>
-              <SelectItem value="Errors only">
-                Errors only
-              </SelectItem>
-              <SelectItem value="Success only">
-                Success only
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      <div class="sd-tel-controls">
+        <input
+          v-model="api.store.dev.searchParams"
+          type="text"
+          placeholder="Filter log…"
+          aria-label="Filter log messages by text"
+          class="sd-tel-input"
+        >
+        <select
+          v-model="api.store.dev.logFilter"
+          aria-label="Filter log messages by type"
+          class="sd-tel-select"
+        >
+          <option value="All">
+            All messages
+          </option>
+          <option value="Current page only">
+            Current page only
+          </option>
+          <option value="Debug only">
+            Debug only
+          </option>
+          <option value="Warnings and Errors only">
+            Warnings &amp; errors
+          </option>
+          <option value="Warnings only">
+            Warnings
+          </option>
+          <option value="Errors only">
+            Errors
+          </option>
+        </select>
+        <select
+          v-model="api.store.dev.notificationFilter"
+          aria-label="Which messages pop up as notifications"
+          title="Which messages pop up as notifications"
+          class="sd-tel-select"
+        >
+          <option value="All">
+            Notify: all
+          </option>
+          <option value="None">
+            Notify: none
+          </option>
+          <option value="Warnings and Errors">
+            Notify: warnings &amp; errors
+          </option>
+          <option value="Warnings only">
+            Notify: warnings
+          </option>
+          <option value="Errors only">
+            Notify: errors
+          </option>
+          <option value="Success only">
+            Notify: successes
+          </option>
+        </select>
+        <button
+          type="button"
+          class="sd-tel-clear"
+          :aria-pressed="api.store.dev.lastViewLimit"
+          title="Show only the messages logged since the current view was entered"
+          @click="api.store.dev.lastViewLimit = !api.store.dev.lastViewLimit"
+        >
+          Since last view
+        </button>
       </div>
     </div>
 
-    <!-- Log display area with scrollable content -->
+    <!-- The newest message is at the bottom, and the list stays scrolled to it -->
     <div
-      class="w-full overflow-hidden overflow-y-scroll flex flex-col-reverse box-border"
+      class="sd-tel-scroll sd-log-scroll"
       :style="{ height: height_pct }"
     >
-      <div class="w-full min-w-0">
-        <!-- Log messages list - filtered by last view setting -->
-        <ul
-          v-if="current_view_only"
-          class="w-full min-w-0"
+      <p
+        v-if="messages.length === 0"
+        class="sd-tel-empty"
+      >
+        <template v-if="(current_view_only ? log.page_history : log.history).length === 0">
+          Nothing logged yet. SMILE's own messages (navigation, saving, the stepper) and your
+          <code>api.log</code> calls appear here as they happen.
+        </template>
+        <template v-else>
+          No log messages match the current filter.
+        </template>
+      </p>
+      <ul
+        v-else
+        class="sd-tel-list"
+      >
+        <li
+          v-for="(msg, idx) in messages"
+          :key="idx"
+          class="sd-tel-row"
+          :class="`is-${msg.type}`"
         >
-          <template
-            v-for="(msg, idx) in log.page_history"
-            :key="idx"
+          <button
+            v-if="msg.trace"
+            type="button"
+            class="sd-tel-icon-btn"
+            :aria-label="expanded.has(idx) ? 'Hide where this was logged' : 'Show where this was logged'"
+            @click="toggle(idx)"
           >
-            <li
-              v-if="filter_log(msg)"
-              :class="[
-                getBgClass(msg),
-                'sd-log-row',
-              ]"
-            >
-              <div class="flex items-start gap-1.5 min-w-0">
-                <!-- Icon indicator based on message content -->
-                <div class="sd-log-icon">
-                  <GitBranch
-                    v-if="msg.message.includes('ROUTER GUARD')"
-                    class="size-3.5"
-                  />
-                  <Database
-                    v-else-if="msg.message.includes('SMILESTORE')"
-                    class="size-3.5"
-                  />
-                  <Settings
-                    v-else-if="msg.message.includes('DEV MODE')"
-                    class="size-3.5"
-                  />
-                  <Clock
-                    v-else-if="msg.message.includes('TIMELINE STEPPER')"
-                    class="size-3.5"
-                  />
-                  <Timer
-                    v-else-if="msg.message.includes('TRIAL STEPPER')"
-                    class="size-3.5"
-                  />
-                  <Database
-                    v-else-if="msg.message.includes('DATABASE')"
-                    class="size-3.5"
-                  />
-                  <ChevronRight
-                    v-else
-                    class="size-3.5"
-                  />
-                </div>
-                <!-- Message content -->
-                <div class="min-w-0 flex-1">
-                  <div class="sd-log-message">
-                    <span class="sd-log-time">{{ msg.time }}</span> {{ msg.message }}
-                  </div>
-                  <div class="sd-log-trace">
-                    {{ msg.trace }}
-                  </div>
-                </div>
-              </div>
-            </li>
-          </template>
-        </ul>
-        <!-- Log messages list - full history -->
-        <ul
-          v-else
-          class="w-full min-w-0"
-        >
-          <template
-            v-for="(msg, idx) in log.history"
-            :key="idx"
-          >
-            <li
-              v-if="filter_log(msg)"
-              :class="[
-                getBgClass(msg),
-                'sd-log-row',
-              ]"
-            >
-              <div class="flex items-start gap-1.5 min-w-0">
-                <!-- Icon indicator based on message content -->
-                <div class="sd-log-icon">
-                  <GitBranch
-                    v-if="msg.message.includes('ROUTER GUARD')"
-                    class="size-3.5"
-                  />
-                  <Database
-                    v-else-if="msg.message.includes('SMILESTORE')"
-                    class="size-3.5"
-                  />
-                  <Settings
-                    v-else-if="msg.message.includes('DEV MODE')"
-                    class="size-3.5"
-                  />
-                  <Clock
-                    v-else-if="msg.message.includes('TIMELINE STEPPER')"
-                    class="size-3.5"
-                  />
-                  <Timer
-                    v-else-if="msg.message.includes('TRIAL STEPPER')"
-                    class="size-3.5"
-                  />
-                  <Database
-                    v-else-if="msg.message.includes('DATABASE')"
-                    class="size-3.5"
-                  />
-                  <ChevronRight
-                    v-else
-                    class="size-3.5"
-                  />
-                </div>
-                <!-- Message content -->
-                <div class="min-w-0 flex-1">
-                  <div class="sd-log-message">
-                    <span class="sd-log-time">{{ msg.time }}</span> {{ msg.message }}
-                  </div>
-                  <div class="sd-log-trace">
-                    {{ msg.trace }}
-                  </div>
-                </div>
-              </div>
-            </li>
-          </template>
-        </ul>
-      </div>
+            <ChevronDown
+              v-if="expanded.has(idx)"
+              class="size-3"
+            />
+            <ChevronRight
+              v-else
+              class="size-3"
+            />
+          </button>
+          <span class="sd-tel-time">{{ formatTime(msg.time) }}</span>
+          <span class="sd-tel-level">{{ msg.type }}</span>
+          <span
+            v-if="parts(msg.message).source"
+            class="sd-tel-route"
+          >{{ parts(msg.message).source }}</span>
+          <span class="sd-tel-msg">{{ parts(msg.message).text }}<span
+            v-if="expanded.has(idx)"
+            class="sd-log-trace"
+          >{{ msg.trace }}</span></span>
+        </li>
+      </ul>
     </div>
   </div>
 </template>
 
 <style scoped>
-.overflow-y-scroll::-webkit-scrollbar {
-  width: 6px;
+.sd-log-scroll {
+  display: flex;
+  flex-direction: column-reverse;
 }
-.overflow-y-scroll::-webkit-scrollbar-track {
-  background: var(--sd-scrollbar-track);
-}
-.overflow-y-scroll::-webkit-scrollbar-thumb {
-  background: var(--sd-scrollbar-thumb);
-  border-radius: 3px;
-}
-.overflow-y-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--sd-scrollbar-thumb-hover);
-}
-
-/* One log message: content background, mono, a hairline between rows */
-.sd-log-row {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 12px 5px 10px;
-  border-bottom: 1px solid var(--sd-line);
-  border-left: 2px solid transparent;
-  font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: var(--sd-font-xs);
-  line-height: 1.5;
-  color: var(--sd-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.sd-log-warn {
-  background-color: var(--sd-log-warn-bg);
-  border-left-color: var(--sd-log-warn);
-}
-.sd-log-error {
-  background-color: var(--sd-log-error-bg);
-  border-left-color: var(--sd-log-error);
-}
-.sd-log-ok {
-  background-color: var(--sd-log-info-bg);
-  border-left-color: var(--sd-log-info);
-}
-.sd-log-debug {
-  color: var(--sd-text-muted);
-}
-
-.sd-log-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--sd-text-muted);
-}
-.sd-log-warn .sd-log-icon {
-  color: var(--sd-log-warn);
-}
-.sd-log-error .sd-log-icon {
-  color: var(--sd-log-error);
-}
-.sd-log-ok .sd-log-icon {
-  color: var(--sd-log-info);
-}
-
-.sd-log-time {
+.sd-tel-row.is-debug .sd-tel-msg {
   color: var(--sd-text-muted);
 }
 .sd-log-trace {
-  color: var(--sd-text-muted);
+  display: block;
   font-size: 10px;
+  color: var(--sd-text-muted);
 }
 </style>

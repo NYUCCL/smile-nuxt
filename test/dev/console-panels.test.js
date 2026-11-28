@@ -14,7 +14,7 @@ import ConsoleTelemetryPanel from '../../src/runtime/components/dev/console/Cons
 import ConfigList from '../../src/runtime/components/dev/console/ConfigList.vue'
 import DatabaseList from '../../src/runtime/components/dev/console/DatabaseList.vue'
 import useLog from '../../src/runtime/stores/log'
-import { createStore, createFakeApi, mountComponent, moduleComponents } from '../components/mount'
+import { createStore, createFakeApi, mountComponent } from '../components/mount'
 
 const fake = vi.hoisted(() => ({ api: null }))
 vi.mock('../../src/runtime/composables/useAPI', async original => ({ ...(await original()), default: () => fake.api }))
@@ -156,7 +156,8 @@ describe('DatabaseList', () => {
 
   it('says an empty object is empty', () => {
     mountList('/.data.empty')
-    expect(rows(wrapper)).toEqual(['Empty currently'])
+    expect(rows(wrapper)).toEqual([])
+    expect(wrapper.find('.sd-tel-empty').text()).toBe('Empty currently')
   })
 })
 
@@ -355,27 +356,85 @@ describe('ConsoleLogPanel', () => {
     wrapper = mountComponent(ConsoleLogPanel, { pinia })
     return store
   }
-  const messages = () => wrapper.findAll('.sd-log-row').map(li => li.find('.sd-log-message').text())
-  const selects = () => wrapper.findAllComponents(moduleComponents.Select)
+  // A row as "time source: text" ("time text" for a message with no source)
+  const messages = () => wrapper.findAll('.sd-tel-row').map((li) => {
+    const source = li.find('.sd-tel-route')
+    const text = li.find('.sd-tel-msg').text()
+    return `${li.find('.sd-tel-time').text()} ${source.exists() ? `${source.text()}: ` : ''}${text}`
+  })
+  const select = label => wrapper.find(`select[aria-label="${label}"]`)
+  const sinceLastView = () => wrapper.findAll('button').find(b => b.text() === 'Since last view')
 
-  it('shows every message with its time and where it was logged', () => {
+  it('shows every message with its time, its type and where it came from', () => {
     mountPanel()
     expect(messages()).toHaveLength(7)
     expect(messages()[0]).toBe('12:00:01 ROUTER GUARD: going to /consent')
-    expect(wrapper.findAll('.sd-log-trace')[0].text()).toBe('guard.js:10')
+    const first = wrapper.findAll('.sd-tel-row')[0]
+    expect(first.find('.sd-tel-level').text()).toBe('log')
+    expect(first.find('.sd-tel-route').text()).toBe('ROUTER GUARD')
+    expect(first.find('.sd-tel-msg').text()).toBe('going to /consent')
+    // A message with no source has no tag
+    expect(wrapper.findAll('.sd-tel-row')[6].find('.sd-tel-route').exists()).toBe(false)
   })
 
-  it('tints debug, warning, error and success messages', () => {
+  it('shows the log store\'s 12-hour times as HH:MM:SS', () => {
+    const { pinia } = setup({ consoleBarTab: 'log' })
+    vi.mocked(useLog).mockReturnValue({
+      history: [
+        { type: 'log', time: '3:09:20 PM EST', message: 'afternoon', trace: '' },
+        { type: 'log', time: '12:05:00 AM EST', message: 'midnight', trace: '' },
+        { type: 'log', time: '12:05:00 PM EST', message: 'noon', trace: '' },
+      ],
+      page_history: [],
+    })
+    wrapper = mountComponent(ConsoleLogPanel, { pinia })
+    expect(wrapper.findAll('.sd-tel-time').map(t => t.text())).toEqual(['15:09:20', '00:05:00', '12:05:00'])
+  })
+
+  it('where a message was logged opens and closes under it', async () => {
     mountPanel()
-    const tints = wrapper.findAll('.sd-log-row').map(li => li.classes().find(c => c.startsWith('sd-log-') && c !== 'sd-log-row') ?? null)
-    expect(tints).toEqual([null, 'sd-log-debug', 'sd-log-warn', 'sd-log-error', 'sd-log-ok', null, null])
+    const first = () => wrapper.findAll('.sd-tel-row')[0]
+    expect(first().find('.sd-log-trace').exists()).toBe(false)
+    await first().find('button[aria-label="Show where this was logged"]').trigger('click')
+    expect(first().find('.sd-log-trace').text()).toBe('guard.js:10')
+    expect(wrapper.findAll('.sd-log-trace')).toHaveLength(1)
+    await first().find('button[aria-label="Hide where this was logged"]').trigger('click')
+    expect(first().find('.sd-log-trace').exists()).toBe(false)
   })
 
-  it.each([false, true])('gives each kind of message its icon (since last view: %s)', (lastViewLimit) => {
-    // Every message is in the current view here, so both lists show them all
-    mountPanel({ lastViewLimit }, HISTORY)
-    const icons = wrapper.findAll('.sd-log-row').map(li => li.find('.sd-log-icon svg').classes().find(c => /^lucide-.*-icon$/.test(c)))
-    expect(icons).toEqual(['git-branch', 'database', 'settings', 'database', 'clock', 'timer', 'chevron-right'].map(n => `lucide-${n}-icon`))
+  it('a message with no trace has nothing to open', () => {
+    const { pinia } = setup({ consoleBarTab: 'log' })
+    vi.mocked(useLog).mockReturnValue({ history: [{ type: 'log', time: '12:00:01', message: 'plain', trace: '' }], page_history: [] })
+    wrapper = mountComponent(ConsoleLogPanel, { pinia })
+    expect(wrapper.find('.sd-tel-row button').exists()).toBe(false)
+  })
+
+  it('marks each message with its type', () => {
+    mountPanel()
+    const types = wrapper.findAll('.sd-tel-row').map(li => li.classes().find(c => c.startsWith('is-')))
+    expect(types).toEqual(['is-log', 'is-debug', 'is-warn', 'is-error', 'is-success', 'is-log', 'is-log'])
+  })
+
+  it('the bar says what is listed, and counts the errors and warnings', async () => {
+    const store = mountPanel()
+    const status = () => wrapper.find('.sd-tel-status').findAll(':scope > span').map(el => el.text().replace(/\s+/g, ' ')).filter(Boolean)
+    expect(status()).toEqual(['Log: All views', '7 messages', '1 error', '1 warning'])
+    store.dev.lastViewLimit = true
+    await nextTick()
+    expect(status()).toEqual(['Log: This view', '2 messages'])
+  })
+
+  it('says so when nothing is logged, and when nothing matches', async () => {
+    const { pinia, store } = setup({ consoleBarTab: 'log' })
+    vi.mocked(useLog).mockReturnValue({ history: [], page_history: [] })
+    wrapper = mountComponent(ConsoleLogPanel, { pinia })
+    expect(wrapper.find('.sd-tel-empty').text()).toContain('Nothing logged yet')
+    wrapper.unmount()
+    mountPanel()
+    expect(wrapper.find('.sd-tel-empty').exists()).toBe(false)
+    store.dev.searchParams = ''
+    await wrapper.find('input').setValue('no such text')
+    expect(wrapper.find('.sd-tel-empty').text()).toBe('No log messages match the current filter.')
   })
 
   it('with "since last view" on, shows only the messages of the current view', async () => {
@@ -386,10 +445,12 @@ describe('ConsoleLogPanel', () => {
     expect(messages()).toHaveLength(7)
   })
 
-  it('the "since last view" switch changes the stored setting', async () => {
+  it('the "Since last view" button changes the stored setting and shows it is on', async () => {
     const store = mountPanel()
-    await wrapper.findComponent(moduleComponents.Switch).find('button').trigger('click')
+    expect(sinceLastView().attributes('aria-pressed')).toBe('false')
+    await sinceLastView().trigger('click')
     expect(store.dev.lastViewLimit).toBe(true)
+    expect(sinceLastView().attributes('aria-pressed')).toBe('true')
     expect(messages()).toHaveLength(2)
   })
 
@@ -422,26 +483,31 @@ describe('ConsoleLogPanel', () => {
     expect(messages()).toEqual(['12:00:06 TRIAL STEPPER: step 2', '12:00:07 a plain message'])
   })
 
-  // The Selects' menus do not open in happy-dom: the choice is made by
-  // emitting update:modelValue, as choosing an item does.
   it('choosing a filter stores it and filters the list', async () => {
     const store = mountPanel()
-    selects()[0].vm.$emit('update:modelValue', 'Errors only')
-    await nextTick()
+    await select('Filter log messages by type').setValue('Errors only')
     expect(store.dev.logFilter).toBe('Errors only')
     expect(messages()).toEqual(['12:00:04 DATABASE: save failed'])
   })
 
+  it('the filter and the notifications menus offer every stored value', () => {
+    mountPanel()
+    const values = label => select(label).findAll('option').map(o => o.attributes('value'))
+    expect(values('Filter log messages by type')).toEqual(
+      ['All', 'Current page only', 'Debug only', 'Warnings and Errors only', 'Warnings only', 'Errors only'])
+    expect(values('Which messages pop up as notifications')).toEqual(
+      ['All', 'None', 'Warnings and Errors', 'Warnings only', 'Errors only', 'Success only'])
+  })
+
   it('choosing which notifications to show stores it', async () => {
     const store = mountPanel()
-    selects()[1].vm.$emit('update:modelValue', 'Errors only')
-    await nextTick()
+    await select('Which messages pop up as notifications').setValue('Errors only')
     expect(store.dev.notificationFilter).toBe('Errors only')
   })
 
   it('the list is as tall as the console less its control bar', () => {
     mountPanel({ consoleBarHeight: 400 })
-    expect(wrapper.find('.overflow-y-scroll').attributes('style')).toContain('height: 345px')
+    expect(wrapper.find('.sd-tel-scroll').attributes('style')).toContain('height: 345px')
   })
 })
 

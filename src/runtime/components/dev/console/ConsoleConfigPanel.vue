@@ -1,5 +1,5 @@
 <script setup>
-import { House } from 'lucide-vue-next'
+import { BookOpen, ChevronRight, House } from 'lucide-vue-next'
 /**
  * @fileoverview Configuration panel component
  * Provides a hierarchical navigation interface for exploring configuration settings
@@ -8,8 +8,6 @@ import { House } from 'lucide-vue-next'
 import { reactive, computed, onMounted } from 'vue'
 import ConfigList from './ConfigList.vue'
 import useAPI from '../../../composables/useAPI'
-
-// shadcn/ui components
 
 /**
  * Initialize the API instance for accessing store and configuration
@@ -150,46 +148,51 @@ function _resetDevState() {
 <template>
   <!-- Configuration panel with breadcrumb navigation and three-panel layout -->
   <div class="h-full m-0 p-0 flex flex-col">
-    <!-- Breadcrumb navigation bar -->
-    <Breadcrumb class="sd-controlbar sd-mono">
-      <BreadcrumbList>
-        <template
-          v-for="(option, index) in browse_panels.path"
-          :key="index"
-        >
-          <template v-if="option !== null">
-            <BreadcrumbItem>
-              <BreadcrumbLink
-                as="button"
-                class="flex items-center text-xs"
-                @click="panel_jump(index)"
-              >
-                <template v-if="option == '/'">
-                  <House class="size-3.5" />
-                </template>
-                <template v-else>
-                  {{ option }}
-                </template>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator v-if="index < n_active_panels - 1" />
-          </template>
-        </template>
-      </BreadcrumbList>
-    </Breadcrumb>
-
-    <!-- Main content area with sidebar and three-panel layout -->
-    <div class="flex flex-row flex-1 overflow-hidden">
-      <!-- Left sidebar with documentation link -->
-      <div class="flex flex-col w-1/6 min-w-[120px] border-r border-sd-line p-3 gap-2">
-        <div class="sd-help text-left">
-          Read more about configuration options
-          <a
-            href="https://smile.gureckislab.org/configuration.html"
-            class="text-sd-link underline ml-1"
-          >in the docs</a>.
-        </div>
+    <!-- The path through the keys -->
+    <div class="sd-controlbar sd-tel-bar">
+      <div class="sd-tel-status">
+        <span class="sd-tel-stat">
+          Config:
+        </span>
+        <nav aria-label="Path">
+          <ol class="sd-tel-crumbs">
+            <template
+              v-for="(option, index) in browse_panels.path"
+              :key="index"
+            >
+              <li v-if="option !== null">
+                <button
+                  type="button"
+                  :aria-label="option == '/' ? 'Top' : undefined"
+                  @click="panel_jump(index)"
+                >
+                  <House v-if="option == '/'" />
+                  <template v-else>
+                    {{ option }}
+                  </template>
+                </button>
+                <ChevronRight v-if="index < n_active_panels - 1" />
+              </li>
+            </template>
+          </ol>
+        </nav>
       </div>
+      <div class="sd-tel-controls">
+        <a
+          href="https://smile.gureckislab.org/configuration.html"
+          target="_blank"
+          rel="noopener"
+          class="sd-tel-clear"
+          title="Read about the configuration options in the docs"
+        >
+          <BookOpen class="size-3" />
+          <span>Docs</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Main content area: the three-panel layout -->
+    <div class="flex flex-row flex-1 overflow-hidden">
       <!-- Three-panel configuration browser -->
       <div class="flex-1 grid grid-cols-3 gap-0 bg-sd-bg overflow-hidden">
         <!-- Left panel -->

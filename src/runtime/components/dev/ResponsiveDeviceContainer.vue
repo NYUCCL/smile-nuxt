@@ -1,5 +1,5 @@
 <script setup>
-import { Maximize, Moon, RotateCcw, Sun, SunMoon } from 'lucide-vue-next'
+import { Maximize, Moon, RotateCcwSquare, Sun, SunMoon } from 'lucide-vue-next'
 import { ref, computed, watch } from 'vue'
 import ResponsiveDeviceSelect from './menu/ResponsiveDeviceSelect.vue'
 import DevScope from './DevScope.vue'
@@ -155,7 +155,7 @@ const colorMode = computed(() => {
                     size="xs"
                     @click="toggleRotation"
                   >
-                    <RotateCcw :class="{ 'text-sd-link': api.store.dev.isRotated }" />
+                    <RotateCcwSquare :class="{ 'text-sd-link': api.store.dev.isRotated }" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">

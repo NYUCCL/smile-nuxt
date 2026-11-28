@@ -408,6 +408,281 @@
   border-bottom: 1px solid var(--sd-line);
 }
 
+/* The console's panels: a control bar with the panel's state at the left
+   and its controls at the right, over a list of one-line mono rows. The
+   browser console and telemetry panels carry the same rules scoped. */
+.sd-tel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.sd-tel-status,
+.sd-tel-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sd-tel-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.sd-tel-dot.is-active {
+  background: var(--sd-ok);
+}
+.sd-tel-dot.is-off {
+  background: var(--sd-text-muted);
+}
+.sd-tel-stat {
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text-muted);
+}
+.sd-tel-stat strong {
+  color: var(--sd-text);
+  font-weight: 600;
+}
+.sd-tel-chip {
+  font-size: 10.5px;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--sd-panel-2);
+  color: var(--sd-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sd-tel-chip.is-warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+.sd-tel-chip.is-error {
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+}
+.sd-tel-chip.is-info {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+}
+.sd-tel-input,
+.sd-tel-select,
+.sd-tel-clear {
+  height: 1.5rem;
+  padding: 0 0.45rem;
+  font-size: var(--sd-font-xs);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  background: var(--sd-bg);
+  color: var(--sd-text);
+}
+.sd-tel-input {
+  width: 9rem;
+}
+.sd-tel-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+  color: var(--sd-text-muted);
+  cursor: pointer;
+}
+.sd-tel-clear:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+.sd-tel-clear[aria-pressed='true'] {
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+}
+.sd-tel-scroll {
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--sd-bg);
+}
+.sd-tel-empty {
+  padding: 0.85rem 1rem;
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text-muted);
+  margin: 0;
+}
+.sd-tel-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-tel-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 4px 12px 4px 10px;
+  border-bottom: 1px solid var(--sd-line);
+  border-left: 2px solid transparent;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--sd-font-xs);
+  line-height: 1.45;
+  color: var(--sd-text);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.sd-tel-row.is-error {
+  background: var(--sd-log-error-bg);
+  border-left-color: var(--sd-log-error);
+}
+.sd-tel-row.is-warn {
+  background: var(--sd-log-warn-bg);
+  border-left-color: var(--sd-log-warn);
+}
+.sd-tel-row.is-success {
+  background: var(--sd-log-info-bg);
+  border-left-color: var(--sd-log-info);
+}
+.sd-tel-time {
+  color: var(--sd-text-muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+.sd-tel-level {
+  text-transform: uppercase;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--sd-text-muted);
+  flex: 0 0 auto;
+}
+.sd-tel-row.is-error .sd-tel-level {
+  color: var(--sd-log-error);
+}
+.sd-tel-row.is-warn .sd-tel-level {
+  color: var(--sd-log-warn);
+}
+.sd-tel-row.is-success .sd-tel-level {
+  color: var(--sd-log-info);
+}
+.sd-tel-route {
+  font-size: 10px;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: var(--sd-panel);
+  color: var(--sd-text-muted);
+  flex: 0 0 auto;
+}
+.sd-tel-msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sd-tel-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1rem;
+  border-radius: 3px;
+  color: var(--sd-text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.sd-tel-icon-btn:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+
+/* A column of a key browser (data explorer, configuration): the same rows,
+   a key and its value, or a key that opens the next column */
+/* Keys are short and many: a fainter line between them than between log rows */
+.sd-tel-keys .sd-tel-row {
+  border-bottom-color: color-mix(in oklab, var(--sd-line) 35%, transparent);
+}
+.sd-tel-row.sd-tel-key {
+  justify-content: space-between;
+  text-align: left;
+}
+button.sd-tel-row.sd-tel-key {
+  cursor: pointer;
+}
+button.sd-tel-row.sd-tel-key:hover {
+  background: var(--sd-hover);
+}
+button.sd-tel-row.sd-tel-key.is-selected {
+  background: var(--sd-selected);
+  border-left-color: var(--sd-accent);
+}
+button.sd-tel-row.sd-tel-key:focus-visible {
+  outline: 1px solid var(--sd-accent);
+  outline-offset: -1px;
+}
+.sd-tel-row.sd-tel-key svg {
+  align-self: center;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: var(--sd-text-muted);
+}
+.sd-tel-row .item-key {
+  color: var(--sd-key);
+}
+.sd-tel-row .item-value {
+  color: var(--sd-value);
+  overflow-wrap: anywhere;
+}
+/* A column's title: the key it shows */
+.sd-tel-head {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-panel);
+  font-size: 11px;
+  color: var(--sd-text-muted);
+}
+.sd-tel-head svg {
+  width: 12px;
+  height: 12px;
+}
+/* The path through the keys, in the control bar */
+.sd-tel-crumbs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text-muted);
+}
+.sd-tel-crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.sd-tel-crumbs button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  color: var(--sd-text-muted);
+  cursor: pointer;
+}
+.sd-tel-crumbs button:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+.sd-tel-crumbs li:last-child button {
+  color: var(--sd-text);
+}
+.sd-tel-crumbs svg {
+  width: 12px;
+  height: 12px;
+}
+
 /* A narrow vertical rail of icon buttons (the console's views) */
 .sd-rail {
   display: flex;

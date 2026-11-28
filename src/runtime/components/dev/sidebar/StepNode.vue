@@ -42,32 +42,17 @@ const handleClick = () => {
 }
 
 /**
- * Returns the branch type character for tree display
+ * Which connector a node gets: the first node of the whole tree opens it,
+ * the last of a list closes its list, every other one joins the line.
  * @param {number} index - Index of the node
  * @param {number} total - Total siblings
  * @param {number} depth - Current depth
- * @returns {string} Branch type character
+ * @returns {'first'|'last'|'mid'} The connector
  */
 const getBranchType = (index, total, depth) => {
-  if (index === 0 && depth === 1) {
-    return '\u250C\u2500 '
-  }
-  else if (index === total - 1) {
-    return '\u2514\u2500 '
-  }
-  else {
-    return '\u251C\u2500 '
-  }
-}
-
-/**
- * Returns the vertical lines prefix for tree display
- * @param {Array} verticalLines - Array of booleans for vertical lines
- * @returns {string} Vertical line prefix
- */
-const getVerticalPrefix = (verticalLines) => {
-  if (!verticalLines || !verticalLines.length) return ''
-  return verticalLines.map(hasLine => (hasLine ? '\u2502 ' : '  ')).join('')
+  if (index === 0 && depth === 1) return 'first'
+  if (index === total - 1) return 'last'
+  return 'mid'
 }
 
 /**
@@ -94,19 +79,29 @@ const getChildVerticalLines = (verticalLines, index, total) => {
       }"
       @click="handleClick"
     >
-      <span class="vertical-lines">{{ getVerticalPrefix(verticalLines) }}</span>
-      <span class="tree-branch">{{ getBranchType(index, total, depth) }}</span>
+      <!-- One column per ancestor: its line carries on down if it has more children -->
+      <span
+        v-for="(hasLine, i) in verticalLines"
+        :key="i"
+        class="tree-guide"
+        :class="{ 'has-line': hasLine }"
+      />
+      <span
+        class="tree-branch"
+        :data-branch="getBranchType(index, total, depth)"
+      />
       <span
         class="node-path"
         :class="{ 'leaf-state': !state.isLeaf }"
-      >{{ state.path }} <Flag
-        v-if="state.isFirstLeaf"
-        class="home-icon inline size-3.5"
-      />
+      >
+        <span class="node-name">{{ state.path }}</span>
+        <Flag
+          v-if="state.isFirstLeaf"
+          class="home-icon"
+        />
         <Leaf
           v-else-if="state.isLeaf"
-          class="inline size-3.5"
-          style="color: var(--sd-step-leaf)"
+          class="leaf-icon"
         />
       </span>
     </div>
@@ -140,74 +135,117 @@ const getChildVerticalLines = (verticalLines, index, total) => {
   padding: 0;
 }
 
+/* A row. The rows touch, so the connectors of one meet those of the next. */
 .tree-line {
+  --sd-tree-col: 16px; /* one level of the tree */
+  --sd-tree-x: 6px; /* where a level's line is, within its column */
+  --sd-tree-ink: color-mix(in oklab, var(--sd-text-muted) 55%, transparent);
   display: flex;
   align-items: center;
-  padding: 2px 0;
+  height: 22px;
+  padding: 0 10px 0 12px;
   white-space: pre;
   cursor: pointer;
-  margin-right: 10px;
-  margin-left: 10px;
 }
 
-.tree-line:hover {
-  background-color: var(--sd-hover);
+/* An ancestor's column: empty, or its line passing through */
+.tree-guide,
+.tree-branch {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: var(--sd-tree-col);
+}
+.tree-guide.has-line::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--sd-tree-x);
+  border-left: 1px solid var(--sd-tree-ink);
+}
+
+/* The node's own connector, drawn in the same column the guides use */
+.tree-branch::before,
+.tree-branch::after {
+  content: '';
+  position: absolute;
+  left: var(--sd-tree-x);
+}
+/* joins the line: the line passes, with a stub to the node */
+.tree-branch[data-branch='mid']::before {
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--sd-tree-ink);
+}
+.tree-branch[data-branch='mid']::after {
+  top: 50%;
+  right: 0;
+  border-top: 1px solid var(--sd-tree-ink);
+}
+/* opens the tree: from the node, down */
+.tree-branch[data-branch='first']::before {
+  top: 50%;
+  bottom: 0;
+  right: 0;
+  border-left: 1px solid var(--sd-tree-ink);
+  border-top: 1px solid var(--sd-tree-ink);
+  border-top-left-radius: 4px;
+}
+/* closes a list: from above, to the node */
+.tree-branch[data-branch='last']::before {
+  top: 0;
+  bottom: calc(50% - 1px);
+  right: 0;
+  border-left: 1px solid var(--sd-tree-ink);
+  border-bottom: 1px solid var(--sd-tree-ink);
+  border-bottom-left-radius: 4px;
+}
+
+/* The node's name and its mark. Hover and selection tint this, not the
+   whole row, so they never cover the connectors. */
+.node-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0 6px;
   border-radius: var(--sd-radius);
-  margin-right: 70px;
+  font-weight: 400;
+  line-height: 1;
 }
-
-.node-selected {
+.tree-line:hover .node-path {
+  background-color: var(--sd-hover);
+}
+.node-selected .node-path {
   background-color: var(--sd-selected);
   color: var(--sd-selected-fg);
-  border-radius: var(--sd-radius);
-  margin-right: 70px;
 }
-
-.node-selected:hover {
+.node-selected:hover .node-path {
   background-color: var(--sd-selected-hover);
 }
 
-.vertical-lines {
-  font-family: var(--font-mono), ui-monospace, monospace;
+/* A block (not a step) is quieter */
+.leaf-state .node-name {
+  opacity: 0.5;
 }
 
-.tree-branch {
-  font-family: var(--font-mono), ui-monospace, monospace;
+.node-path svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
-
-.node-path {
-  margin-left: 4px;
-  font-weight: 400;
+.leaf-icon {
+  color: var(--sd-step-leaf);
 }
-
-.node-data {
-  margin-left: 8px;
-  color: var(--sd-text-muted);
-  font-family: var(--font-mono), ui-monospace, monospace;
+.home-icon {
+  color: var(--sd-step-home);
 }
 
 .children {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.end-state {
-  opacity: 0.4;
-  color: var(--sd-error);
-}
-
-.leaf-state {
-  opacity: 0.5;
-}
-
-.leaf-icon {
-  color: var(--sd-step-leaf);
-  opacity: 0.35;
-}
-
-.home-icon {
-  color: var(--sd-step-home);
-  opacity: 0.65;
 }
 </style>

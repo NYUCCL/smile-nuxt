@@ -79,9 +79,14 @@ describe('StepNode', () => {
       props: { index: 0, total: 1, isNodeSelected: () => false, formatData: () => '', ...props },
     })
   }
-  const branches = () => wrapper.findAll('.tree-line').map(l => l.find('.vertical-lines').element.textContent + l.find('.tree-branch').element.textContent + l.find('.node-path').text())
+  // The drawn connectors, written as the box characters they stand for
+  const BRANCH = { first: '┌─ ', mid: '├─ ', last: '└─ ' }
+  const branches = () => wrapper.findAll('.tree-line').map(l =>
+    l.findAll('.tree-guide').map(g => (g.classes().includes('has-line') ? '│ ' : '  ')).join('')
+    + BRANCH[l.find('.tree-branch').attributes('data-branch')]
+    + l.find('.node-path').text())
 
-  it('draws a block and its steps with branch characters', () => {
+  it('draws a block and its steps with connectors', () => {
     mountNode({ state: TREE, index: 0, total: 2 })
     expect(branches()).toEqual(['┌─ block', '│ ├─ block/0', '│ └─ block/1'])
   })

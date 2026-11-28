@@ -509,12 +509,12 @@ watch(
 
 .tree-root {
   list-style-type: none;
-  padding-left: 0;
+  padding: 4px 0;
   margin: 0;
 }
 
 .tree-node {
-  margin: 3px 0;
+  margin: 0; /* the rows touch, so the tree's lines join */
   position: relative;
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: var(--sd-font-xs);

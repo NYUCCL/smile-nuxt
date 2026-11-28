@@ -1,5 +1,5 @@
 <script setup>
-import { RotateCcw } from 'lucide-vue-next'
+import { RotateCcwSquare } from 'lucide-vue-next'
 /**
  * @fileoverview Developer configuration panel component for adjusting developer mode settings
  */
@@ -249,7 +249,7 @@ function resetDevState() {
             title="Rotate device"
             @click="toggleRotation"
           >
-            <RotateCcw :class="{ 'text-sd-link': api.store.dev.isRotated }" />
+            <RotateCcwSquare :class="{ 'text-sd-link': api.store.dev.isRotated }" />
           </Button>
         </div>
       </div>

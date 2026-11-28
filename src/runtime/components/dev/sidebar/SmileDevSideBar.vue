@@ -6,6 +6,7 @@ import DatabaseStatusInfoPanel from './DatabaseStatusInfoPanel.vue'
 import RandomizationSidebarPanel from './RandomizationSidebarPanel.vue'
 import StudyInfoPanel from './StudyInfoPanel.vue'
 import AppProgressPanel from './AppProgressPanel.vue'
+import CurrentViewPanel from './CurrentViewPanel.vue'
 import useAPI from '../../../composables/useAPI'
 
 /**
@@ -18,6 +19,9 @@ const api = useAPI()
 <template>
   <!-- Main sidebar container -->
   <div class="sidebar-container">
+    <!-- The current View, always in sight above the tabs -->
+    <CurrentViewPanel />
+
     <!-- Tabbed content area -->
     <div class="sidebar-content">
       <Tabs

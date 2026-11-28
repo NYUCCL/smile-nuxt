@@ -37,6 +37,7 @@ const initDev = {
   consoleBarHeight: 300,
   consoleBarTab: 'browse',
   sideBarTab: 'steps',
+  viewInfoOpen: true, // the current View's details, above the sidebar's tabs
   searchParams: '',
   logFilter: 'All',
   notificationFilter: 'Errors only',
