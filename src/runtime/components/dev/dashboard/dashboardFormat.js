@@ -1,6 +1,9 @@
 /**
  * Shared formatting and status helpers for the dev data dashboard.
  */
+import { copyText } from '../../../utils/clipboard.js'
+
+export { copyText as copyToClipboard }
 
 /**
  * Format an ISO string or epoch timestamp for display.
@@ -90,4 +93,210 @@ export function participantDurationMs(row) {
     return row.endedAt - row.startedAt
   }
   return null
+}
+
+const LOG_PREVIEW_CHARS = 160
+
+/**
+ * Whether a console log message is long enough to start collapsed.
+ * @param {string | null | undefined} msg - Log message text
+ * @returns {boolean} True when message exceeds preview length or has multiple lines
+ */
+export function isLongLogMessage(msg) {
+  return typeof msg === 'string' && (msg.length > LOG_PREVIEW_CHARS || msg.includes('\n'))
+}
+
+/**
+ * First-line truncated preview for a collapsed log message.
+ * @param {string} msg - Log message text
+ * @returns {string} Compact preview text
+ */
+export function logPreview(msg) {
+  const firstLine = msg.split('\n')[0] || ''
+  if (firstLine.length > LOG_PREVIEW_CHARS) return `${firstLine.slice(0, LOG_PREVIEW_CHARS - 1)}…`
+  return firstLine.length < msg.length ? `${firstLine}…` : firstLine
+}
+
+function normalizeQuizAnswer(val) {
+  const list = Array.isArray(val) ? val : val == null || val === '' ? [] : [val]
+  return list.map(v => String(v)).sort()
+}
+
+/**
+ * Flattens SMILE `InstructionsQuiz` records into readable question-by-question
+ * rows. Returns `null` when `rows` is not quiz data.
+ * @param {Array<unknown>} rows - `visit_N.data` entries
+ * @returns {Array<{ attempt: number, page: string, question: string, answer: string, correct: string, isCorrect: boolean }> | null} Flattened quiz rows or null
+ */
+export function extractQuizRows(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return null
+  if (!rows.every(r => r && typeof r === 'object' && r.phase === 'instructionsQuiz' && Array.isArray(r.questions))) {
+    return null
+  }
+  const out = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const rec = rows[i]
+    const attempt = typeof rec.persist?.attempts === 'number' ? rec.persist.attempts : i + 1
+    for (const page of rec.questions) {
+      if (!Array.isArray(page?.questions)) continue
+      for (const q of page.questions) {
+        const ans = normalizeQuizAnswer(q.answer)
+        const exp = normalizeQuizAnswer(q.correctAnswer)
+        const isCorrect = exp.length > 0 && ans.length === exp.length && ans.every((v, idx) => v === exp[idx])
+        out.push({
+          attempt,
+          page: String(page.id || ''),
+          question: String(q.question || q.id || ''),
+          answer: ans.length > 0 ? ans.join(', ') : '—',
+          correct: exp.length > 0 ? exp.join(', ') : '—',
+          isCorrect,
+        })
+      }
+    }
+  }
+  return out.length > 0 ? out : null
+}
+
+/**
+ * Extracts vertical Field / Value pairs for a single-record form visit (such as
+ * `demograph`, `device`, or `feedback`) so forms render as a readable key-value
+ * table instead of a wide 1-row spreadsheet.
+ * @param {Array<unknown>} rows - `visit_N.data` entries
+ * @returns {Array<{ key: string, value: unknown, isNested: boolean }> | null} Field entries or null
+ */
+export function singleFormEntries(rows) {
+  if (!Array.isArray(rows) || rows.length !== 1) return null
+  const item = rows[0]
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+  const entries = Object.entries(item)
+  if (entries.length === 0) return null
+  return entries.map(([key, value]) => ({
+    key,
+    value,
+    isNested: value !== null && typeof value === 'object',
+  }))
+}
+
+function formatLogClock(ts) {
+  return typeof ts === 'number' && Number.isFinite(ts) ? new Date(ts).toISOString() : '—'
+}
+
+function formatLogLine(entry, prefix = '') {
+  const routeTag = entry.route ? ` [route=${entry.route}]` : ''
+  return `[${formatLogClock(entry.time)}] [${String(entry.type).toUpperCase()}]${prefix}${routeTag} ${entry.message}`
+}
+
+/**
+ * Builds a structured Markdown debugging prompt for an AI coding agent with
+ * SMILE run context (real/testing mode, repo/branch, database location,
+ * participant summary without private_data, save issues, and captured console
+ * logs).
+ * @param {object} [ctx] - Debugging context
+ * @param {object | null} [ctx.project] - Project metadata (`id`, `owner`, `repo`, `branch`, `mode`)
+ * @param {object | null} [ctx.dbInfo] - Database info (`type`, `url`)
+ * @param {object | null} [ctx.participant] - Participant record or live store summary
+ * @param {Array<object>} [ctx.problems] - Project-level save/warning issues
+ * @param {Array<object> | null} [ctx.batches] - Console log batches (project view)
+ * @param {Array<object> | null} [ctx.entries] - Flat console log entries (participant or dev console view)
+ * @param {string} [ctx.filterSummary] - Description of active filter/sort
+ * @param {number} [ctx.maxEntries] - Maximum log lines to include
+ * @returns {string} Ready-to-paste debugging prompt
+ */
+export function buildAgentDebugPrompt(ctx = {}) {
+  const {
+    project = null,
+    dbInfo = null,
+    participant = null,
+    problems = [],
+    batches = null,
+    entries = null,
+    filterSummary = '',
+    maxEntries = 150,
+  } = ctx
+
+  const lines = [
+    'I am debugging a SMILE experiment run. Use the context and captured browser console logs below to help diagnose what happened.',
+    '',
+    '## Run Context',
+  ]
+
+  if (project) {
+    const repo = project.owner && project.repo ? ` (${project.owner}/${project.repo}, branch \`${project.branch}\`)` : ''
+    lines.push(`- Project: \`${project.id}\`${repo}`)
+    const modeLabel = project.mode === 'live' ? 'Real (`live`)' : 'Testing (`test`)'
+    lines.push(`- Mode: ${modeLabel}`)
+  }
+
+  if (dbInfo) {
+    lines.push(`- Database: ${dbInfo.type}${dbInfo.url ? ` (\`${dbInfo.url}\`)` : ''}`)
+  }
+
+  const dataObj = participant?.data || participant
+  const cfg = dataObj?.smileConfig
+  if (cfg?.smileVersion) {
+    const hash = cfg.github?.lastCommitHash ? ` (commit \`${cfg.github.lastCommitHash}\`)` : ''
+    lines.push(`- SMILE version: \`${cfg.smileVersion}\`${hash}`)
+  }
+
+  if (participant) {
+    lines.push('', '## Subject / Participant')
+    if (participant.id) lines.push(`- Participant ID: \`${participant.id}\``)
+    const st = participantStatus(participant)
+    lines.push(`- Status: ${statusLabel(st)} (\`${st}\`)`)
+    if (participant.recruitmentService) lines.push(`- Recruitment service: \`${participant.recruitmentService}\``)
+    const dur = participantDurationMs(participant)
+    if (dur !== null) lines.push(`- Duration: ${formatDuration(dur)}`)
+    if (participant.saveCount != null) {
+      const extra = [formatBytes(participant.dataBytes), participant.oversize ? 'oversize' : ''].filter(Boolean)
+      lines.push(`- Storage: ${participant.saveCount} saves${extra.length ? `, ${extra.join(', ')}` : ''}`)
+    }
+    if (participant.currentRoute) lines.push(`- Current route: \`${participant.currentRoute}\``)
+    if (participant.syncStatus) lines.push(`- Sync status: \`${participant.syncStatus}\``)
+    if (dataObj?.conditions && Object.keys(dataObj.conditions).length > 0) {
+      lines.push(`- Conditions: \`${JSON.stringify(dataObj.conditions)}\``)
+    }
+    if (Array.isArray(dataObj?.routeOrder) && dataObj.routeOrder.length > 0) {
+      lines.push(`- Route order: \`${dataObj.routeOrder.map(r => r.route).join(' -> ')}\``)
+    }
+    if (participant.lastError) lines.push(`- Last save error: \`${participant.lastError}\``)
+    if (Array.isArray(dataObj?.smileWarnings) && dataObj.smileWarnings.length > 0) {
+      lines.push(`- Data warnings (${dataObj.smileWarnings.length}): ${dataObj.smileWarnings.slice(0, 5).map(w => w.issue).join('; ')}`)
+    }
+    lines.push('- Note: `private_data` is omitted.')
+  }
+
+  if (problems.length > 0) {
+    lines.push('', `## Save Failures & Warnings (${problems.length})`)
+    for (const p of problems.slice(0, 20)) {
+      const flags = [
+        p.oversize ? 'oversize' : '',
+        p.warningCount > 0 ? `${p.warningCount} warnings` : '',
+        p.lastError || '',
+      ].filter(Boolean)
+      lines.push(`- \`${p.id}\`: ${flags.join(' · ')}`)
+    }
+  }
+
+  const logLines = Array.isArray(entries)
+    ? entries.map(e => formatLogLine(e))
+    : (batches || []).flatMap((b) => {
+        const prefix = b.participantId ? ` [participant=${b.participantId}]` : ' [pre-consent]'
+        return (b.entries || []).map(e => formatLogLine(e, prefix))
+      })
+
+  const shown = logLines.slice(0, maxEntries)
+  const countLabel = `${shown.length}${logLines.length > shown.length ? ` of ${logLines.length}` : ''} entries`
+  lines.push('', `## Captured Console Logs (${countLabel}${filterSummary ? `; ${filterSummary}` : ''})`)
+  if (shown.length === 0) {
+    lines.push('(No console log entries in the current view.)')
+  }
+  else {
+    lines.push('```text', ...shown, '```')
+  }
+
+  lines.push(
+    '',
+    'Inspect the relevant view components, `design.js`, and SMILE runtime code for the routes and messages above to identify the cause.',
+  )
+  return lines.join('\n')
 }

@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import {
   Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search, User,
-  PanelLeftClose, PanelLeftOpen, BarChart3, Users, AlertTriangle, Download,
+  BarChart3, Users, AlertTriangle, Download,
 } from 'lucide-vue-next'
 import DashboardOverview from './DashboardOverview.vue'
 import ParticipantInspector from './ParticipantInspector.vue'
@@ -11,17 +11,22 @@ import DashboardExport from './DashboardExport.vue'
 import {
   formatDate, toMillis, formatDuration, formatBytes, participantStatus, statusLabel, participantDurationMs,
 } from './dashboardFormat.js'
+import useSmileStore from '../../../stores/smilestore'
 
 /**
  * @fileoverview Data dashboard for browsing, inspecting, debugging, and
  * exporting participant records from the linked Turso/SQLite database (#45).
+ * Remembers the active mode, project, workspace tab, participant, inspector
+ * tab, and data page in `store.dev` so reloads return to the same location.
  */
 
-/** Active data mode tab ('live' = real participant data, 'test' = dev data). */
-const mode = ref('live')
+const store = useSmileStore()
+const WORKSPACE_TABS = new Set(['overview', 'participants', 'errors', 'export'])
+const VIEW_MODES = new Set(['updated', 'branch', 'repo', 'user'])
+const INSPECTOR_TABS = new Set(['summary', 'data', 'logs', 'activity', 'json'])
 
-/** Project rail visibility. */
-const railOpen = ref(true)
+/** Active data mode tab ('live' = real participant data, 'test' = dev data). */
+const mode = ref(store.dev.dashboardMode === 'test' ? 'test' : 'live')
 
 /** Database and scope info from /api/db-info (best effort). */
 const dbInfo = ref(null)
@@ -33,7 +38,7 @@ const projectsError = ref(null)
 
 /** Selected project and workspace tab. */
 const selectedProjectId = ref(null)
-const activeWorkspaceTab = ref('overview')
+const activeWorkspaceTab = ref(WORKSPACE_TABS.has(store.dev.dashboardTab) ? store.dev.dashboardTab : 'overview')
 
 /** Selected project's participants (lightweight rows from indexed columns). */
 const records = ref([])
@@ -48,7 +53,8 @@ const projectConsoleLogs = ref(null)
 
 /** Selected participant detail. */
 const selectedRecordId = ref(null)
-const inspectorInitialTab = ref('')
+const inspectorInitialTab = ref(INSPECTOR_TABS.has(store.dev.dashboardInspectorTab) ? store.dev.dashboardInspectorTab : 'summary')
+const inspectorInitialPage = ref(store.dev.dashboardDataPage || null)
 const recordData = ref(null)
 const recordLoading = ref(false)
 const recordError = ref(null)
@@ -56,7 +62,7 @@ const deletingRecord = ref(false)
 
 /** Project list search and grouping. */
 const searchTerm = ref('')
-const viewMode = ref('updated')
+const viewMode = ref(VIEW_MODES.has(store.dev.dashboardViewMode) ? store.dev.dashboardViewMode : 'updated')
 
 /** Participant list filter & sort controls. */
 const recordSearch = ref('')
@@ -205,8 +211,13 @@ async function loadProjectData(projectId) {
 
 async function selectProject(projectId) {
   selectedProjectId.value = projectId
+  store.dev.dashboardProject = projectId
   selectedRecordId.value = null
-  inspectorInitialTab.value = ''
+  store.dev.dashboardRecord = null
+  inspectorInitialTab.value = 'summary'
+  inspectorInitialPage.value = null
+  store.dev.dashboardInspectorTab = 'summary'
+  store.dev.dashboardDataPage = null
   recordData.value = null
   recordError.value = null
   records.value = []
@@ -215,11 +226,17 @@ async function selectProject(projectId) {
   await loadProjectData(projectId)
 }
 
-async function selectRecord(participantId, tab = '') {
+async function selectRecord(participantId, tab = '', { keepWorkspaceTab = false, dataPage = null } = {}) {
   if (!selectedProjectId.value) return
-  activeWorkspaceTab.value = 'participants'
-  inspectorInitialTab.value = tab
+  const fromOutsideParticipants = activeWorkspaceTab.value !== 'participants'
+  if (!keepWorkspaceTab) activeWorkspaceTab.value = 'participants'
+  const nextTab = tab || (fromOutsideParticipants && !keepWorkspaceTab ? 'summary' : inspectorInitialTab.value)
+  inspectorInitialTab.value = nextTab
+  inspectorInitialPage.value = dataPage
+  store.dev.dashboardInspectorTab = nextTab
+  store.dev.dashboardDataPage = dataPage
   selectedRecordId.value = participantId
+  store.dev.dashboardRecord = participantId
   recordData.value = null
   recordLoading.value = true
   recordError.value = null
@@ -237,6 +254,16 @@ async function selectRecord(participantId, tab = '') {
   }
 }
 
+function onInspectorTabChange(tab) {
+  inspectorInitialTab.value = tab
+  store.dev.dashboardInspectorTab = tab
+}
+
+function onInspectorPageChange(page) {
+  inspectorInitialPage.value = page
+  store.dev.dashboardDataPage = page
+}
+
 async function handleDeleteRecord(participantId) {
   if (!selectedProjectId.value) return
   deletingRecord.value = true
@@ -248,6 +275,8 @@ async function handleDeleteRecord(participantId) {
     records.value = records.value.filter(r => r.id !== participantId)
     if (selectedRecordId.value === participantId) {
       selectedRecordId.value = null
+      store.dev.dashboardRecord = null
+      store.dev.dashboardDataPage = null
       recordData.value = null
     }
     await Promise.all([loadProjects(), loadProjectData(selectedProjectId.value)])
@@ -267,7 +296,11 @@ async function refreshAll() {
   }
 }
 
-watch(mode, () => {
+watch(mode, (val) => {
+  store.dev.dashboardMode = val
+  store.dev.dashboardProject = null
+  store.dev.dashboardRecord = null
+  store.dev.dashboardDataPage = null
   selectedProjectId.value = null
   selectedRecordId.value = null
   records.value = []
@@ -275,9 +308,43 @@ watch(mode, () => {
   recordData.value = null
 })
 
-onMounted(() => {
-  loadProjects()
+watch(viewMode, (val) => {
+  store.dev.dashboardViewMode = val
+})
+
+watch(activeWorkspaceTab, (val) => {
+  store.dev.dashboardTab = val
+})
+
+async function restoreSavedSelection() {
+  const savedProject = store.dev.dashboardProject
+  if (!savedProject) return
+  if (!projects.value.some(p => p.id === savedProject && p.mode === mode.value)) {
+    store.dev.dashboardProject = null
+    store.dev.dashboardRecord = null
+    store.dev.dashboardDataPage = null
+    return
+  }
+  selectedProjectId.value = savedProject
+  await loadProjectData(savedProject)
+  if (selectedProjectId.value !== savedProject) return
+  const savedRecord = store.dev.dashboardRecord
+  if (!savedRecord) return
+  if (!records.value.some(r => r.id === savedRecord)) {
+    store.dev.dashboardRecord = null
+    store.dev.dashboardDataPage = null
+    return
+  }
+  await selectRecord(savedRecord, inspectorInitialTab.value, {
+    keepWorkspaceTab: true,
+    dataPage: inspectorInitialPage.value,
+  })
+}
+
+onMounted(async () => {
   loadDbInfo()
+  await loadProjects()
+  await restoreSavedSelection()
 })
 </script>
 
@@ -286,21 +353,6 @@ onMounted(() => {
     <!-- Top bar -->
     <div class="dash-header">
       <div class="dash-header-left">
-        <button
-          type="button"
-          class="icon-btn"
-          :title="railOpen ? 'Hide projects' : 'Show projects'"
-          @click="railOpen = !railOpen"
-        >
-          <PanelLeftClose
-            v-if="railOpen"
-            class="size-4"
-          />
-          <PanelLeftOpen
-            v-else
-            class="size-4"
-          />
-        </button>
         <Database class="size-4 text-sd-text-muted" />
         <h1 class="dash-title">
           Data Dashboard
@@ -334,24 +386,21 @@ onMounted(() => {
     <!-- Body -->
     <div class="dash-body">
       <!-- Projects rail -->
-      <aside
-        v-if="railOpen"
-        class="pane projects-pane"
-      >
+      <aside class="pane projects-pane">
         <Tabs
           v-model="mode"
           class="w-full gap-0"
         >
-          <TabsList class="w-full grid grid-cols-2 h-auto p-0 rounded-none border-b bg-sd-chrome">
+          <TabsList class="mode-tabs-list">
             <TabsTrigger
               value="live"
-              class="rounded-none border-0 py-2"
+              class="mode-tab-trigger"
             >
               Real <span class="tab-count">{{ realCount }}</span>
             </TabsTrigger>
             <TabsTrigger
               value="test"
-              class="rounded-none border-0 py-2"
+              class="mode-tab-trigger"
             >
               Testing <span class="tab-count">{{ testCount }}</span>
             </TabsTrigger>
@@ -654,26 +703,32 @@ onMounted(() => {
                     :class="{ selected: record.id === selectedRecordId }"
                     @click="selectRecord(record.id)"
                   >
-                    <User class="size-3.5 shrink-0 text-sd-text-muted" />
+                    <User class="size-3.5 shrink-0 text-sd-text-muted mt-0.5" />
                     <span class="rec-item-body">
                       <span class="rec-item-top">
                         <span class="rec-id sd-mono truncate">{{ record.id }}</span>
-                        <span
-                          class="rec-status-dot"
-                          :class="`is-${participantStatus(record)}`"
-                          :title="statusLabel(participantStatus(record))"
-                        />
-                        <span
-                          v-if="record.oversize || record.lastError || record.consoleErrorCount > 0"
-                          class="error-dot"
-                          :title="record.lastError || (record.consoleErrorCount > 0 ? `${record.consoleErrorCount} console errors` : 'Oversize record')"
-                        />
                       </span>
                       <span class="rec-item-meta">
                         <span>{{ formatDate(record.updatedAt || record.createdAt) }}</span>
                         <span v-if="record.recruitmentService">· {{ record.recruitmentService }}</span>
                         <span v-if="participantDurationMs(record) !== null">· {{ formatDuration(participantDurationMs(record)) }}</span>
                         <span v-if="record.dataBytes != null">· {{ formatBytes(record.dataBytes) }}</span>
+                      </span>
+                      <span class="rec-tags">
+                        <span
+                          class="rec-tag"
+                          :class="`is-${participantStatus(record)}`"
+                        >{{ statusLabel(participantStatus(record)) }}</span>
+                        <span
+                          v-if="record.oversize || record.lastError"
+                          class="rec-tag is-error"
+                          :title="record.lastError || 'Oversize record'"
+                        >{{ record.oversize ? 'Oversize' : 'Save error' }}</span>
+                        <span
+                          v-if="record.consoleErrorCount > 0"
+                          class="rec-tag is-error"
+                          :title="`${record.consoleErrorCount} console ${record.consoleErrorCount === 1 ? 'error' : 'errors'}`"
+                        >{{ record.consoleErrorCount }} err</span>
                       </span>
                     </span>
                   </button>
@@ -683,13 +738,18 @@ onMounted(() => {
               <div class="pane detail-pane">
                 <ParticipantInspector
                   :project-id="selectedProjectId"
+                  :project="selectedProject"
+                  :db-info="dbInfo"
                   :record="recordData"
                   :loading="recordLoading"
                   :error="recordError"
                   :deleting="deletingRecord"
                   :initial-tab="inspectorInitialTab"
+                  :initial-page="inspectorInitialPage"
                   @select-participant="selectRecord"
                   @delete="handleDeleteRecord"
+                  @update:tab="onInspectorTabChange"
+                  @update:page="onInspectorPageChange"
                 />
               </div>
             </div>
@@ -697,6 +757,8 @@ onMounted(() => {
             <!-- Errors & Logs -->
             <DashboardErrors
               v-else-if="activeWorkspaceTab === 'errors'"
+              :project="selectedProject"
+              :db-info="dbInfo"
               :problems="stats?.problems ?? []"
               :console-logs="projectConsoleLogs"
               :loading="statsLoading"
@@ -767,6 +829,43 @@ onMounted(() => {
   border-color: transparent;
 }
 
+.mode-tabs-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  height: auto;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-chrome);
+}
+
+.mode-tab-trigger {
+  border-radius: var(--sd-radius);
+  border: 1px solid transparent;
+  padding: 0.35rem 0.5rem;
+  font-size: var(--sd-font-sm);
+  font-weight: 500;
+  color: var(--sd-text-muted);
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.mode-tab-trigger:hover {
+  color: var(--sd-text);
+  background: var(--sd-hover);
+}
+
+.mode-tab-trigger[data-state='active'] {
+  background: var(--sd-solid);
+  color: var(--sd-solid-fg);
+  border-color: var(--sd-solid);
+  font-weight: 600;
+  box-shadow: none;
+}
+
 .tab-count {
   font-size: 0.7rem;
   background: var(--sd-panel-2);
@@ -774,6 +873,11 @@ onMounted(() => {
   border-radius: 999px;
   padding: 0 0.4rem;
   margin-left: 0.35rem;
+}
+
+.mode-tab-trigger[data-state='active'] .tab-count {
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
 }
 
 .icon-btn {
@@ -800,6 +904,8 @@ onMounted(() => {
   display: flex;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -890,6 +996,8 @@ onMounted(() => {
 .ws-body {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -897,6 +1005,8 @@ onMounted(() => {
   display: flex;
   height: 100%;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -907,6 +1017,7 @@ onMounted(() => {
 .detail-pane {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   border-right: none;
 }
 
@@ -1110,24 +1221,43 @@ onMounted(() => {
   min-width: 0;
 }
 
-.rec-status-dot {
-  width: 7px;
-  height: 7px;
+.rec-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.1rem;
+}
+
+.rec-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  line-height: 1.3;
+  padding: 0.05rem 0.4rem;
   border-radius: 999px;
+  font-weight: 500;
   background: var(--sd-panel-2);
-  flex: 0 0 auto;
+  color: var(--sd-text-muted);
 }
 
-.rec-status-dot.is-done {
-  background: var(--sd-ok);
+.rec-tag.is-done {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
 }
 
-.rec-status-dot.is-in_progress {
-  background: var(--sd-info);
+.rec-tag.is-in_progress {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
 }
 
-.rec-status-dot.is-withdrawn {
-  background: var(--sd-warn);
+.rec-tag.is-withdrawn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.rec-tag.is-error {
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
 }
 
 .rec-item-meta {

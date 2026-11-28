@@ -18,7 +18,7 @@
  *   openHelp(), searchDocs(words) }
  */
 import {
-  ArrowDown, ArrowUp, CircleHelp, Database, Dices, Info, ListTree, Maximize, Moon,
+  Activity, ArrowDown, ArrowUp, CircleHelp, Database, Dices, Info, ListTree, Maximize, Moon,
   PanelBottom, PanelRight, Pin, RotateCcw, Route, Search, Settings, Sun, Terminal,
   UserRound, WandSparkles, Zap,
 } from 'lucide-vue-next'
@@ -268,6 +268,7 @@ export const COMMANDS = [
     ['data', ['browse', 'explorer'], Database, 'browse'],
     ['log', ['narrative'], Terminal, 'log'],
     ['vars', ['configuration', 'env'], Settings, 'config'],
+    ['telemetry', ['tel'], Activity, 'telemetry'],
   ].map(([name, aliases, icon, tab]) => ({
     name,
     aliases,

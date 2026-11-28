@@ -139,12 +139,12 @@ export const SETTINGS = [
     description: 'The most rows a stepper (trial) table may have.',
   },
   {
-    key: 'VITE_CAPTURE_CONSOLE_LOGS', group: 'saving', type: 'bool', default: 'false', phase: 'build', change: 'build',
+    key: 'VITE_CAPTURE_CONSOLE_LOGS', group: 'saving', type: 'bool', default: 'true', phase: 'build', change: 'build',
     configPath: 'captureConsoleLogs',
-    description: 'Capture client console warnings, errors, and uncaught exceptions and send them to the database for debugging (#39).',
+    description: 'Capture browser console output (log, info, debug, warn, error) and uncaught exceptions and send them to the database for debugging (#39). Set to false to disable.',
   },
   {
-    key: 'VITE_CONSOLE_LOG_LEVELS', group: 'saving', type: 'string', default: 'warn,error,exception', phase: 'build', change: 'build',
+    key: 'VITE_CONSOLE_LOG_LEVELS', group: 'saving', type: 'string', default: 'log,warn,error,exception', phase: 'build', change: 'build',
     configPath: 'consoleLogLevels',
     description: 'Comma-separated console levels to capture (log, warn, error, exception).',
   },
@@ -154,7 +154,7 @@ export const SETTINGS = [
     description: 'Milliseconds between telemetry flushes (shared between console logs and interaction telemetry).',
   },
   {
-    key: 'VITE_CONSOLE_LOG_MAX_ENTRIES', group: 'saving', type: 'int', default: '500', phase: 'build', change: 'build',
+    key: 'VITE_CONSOLE_LOG_MAX_ENTRIES', group: 'saving', type: 'int', default: '1000', phase: 'build', change: 'build',
     configPath: 'consoleLogMaxEntries',
     description: 'Maximum console entries captured per browser session before detaching the interceptor.',
   },

@@ -19,12 +19,18 @@ import { createConsoleCapture } from '../core/telemetry/console-capture.js'
 
 const SEND_TIMEOUT = 15_000
 
-function getSessionId(key) {
+function createSessionId() {
+  return globalThis.crypto?.randomUUID?.() ?? `s-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function getSessionId(key, forceNew = false) {
   try {
     if (typeof sessionStorage !== 'undefined') {
-      const existing = sessionStorage.getItem(key)
-      if (existing) return existing
-      const id = globalThis.crypto?.randomUUID?.() ?? `s-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      if (!forceNew) {
+        const existing = sessionStorage.getItem(key)
+        if (existing) return existing
+      }
+      const id = createSessionId()
       sessionStorage.setItem(key, id)
       return id
     }
@@ -32,7 +38,16 @@ function getSessionId(key) {
   catch {
     // sessionStorage unavailable
   }
-  return globalThis.crypto?.randomUUID?.() ?? `s-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  return createSessionId()
+}
+
+function hasSessionId(key) {
+  try {
+    return typeof sessionStorage === 'undefined' || Boolean(sessionStorage.getItem(key))
+  }
+  catch {
+    return true
+  }
 }
 
 function browserStorage() {
@@ -79,20 +94,61 @@ export default defineNuxtPlugin(() => {
   let channel = null
   let sessionId = null
   let removeListeners = null
+  let currentRoute = store.cookieState?.lastRoute
+  let currentParticipantId = store.cookieState?.participantId
+  let pendingDevEntries = []
+  let devFlushTimer = null
 
-  function startCapture() {
+  const MAX_DEV_BUFFER = 500
+  const getTelemetry = () => store.browserEphemeral?.telemetry
+
+  // Defer Pinia mutations to a macrotask so console.* calls made during a Vue
+  // render or reactive flush never trigger recursive updates.
+  function flushDevEntries() {
+    devFlushTimer = null
+    if (pendingDevEntries.length === 0) return
+    const batch = pendingDevEntries
+    pendingDevEntries = []
+    const t = getTelemetry()
+    if (!t) return
+    t.consoleLogs.push(...batch)
+    if (t.consoleLogs.length > MAX_DEV_BUFFER) {
+      t.consoleLogs.splice(0, t.consoleLogs.length - MAX_DEV_BUFFER)
+    }
+  }
+
+  function queueDevEntry(entry) {
+    pendingDevEntries.push(entry)
+    if (pendingDevEntries.length > MAX_DEV_BUFFER) {
+      pendingDevEntries.splice(0, pendingDevEntries.length - MAX_DEV_BUFFER)
+    }
+    if (!devFlushTimer) {
+      devFlushTimer = setTimeout(flushDevEntries, 0)
+    }
+  }
+
+  function startCapture(forceNewSession = false) {
     if (capture) return
-    sessionId = getSessionId(sessionKey)
+    sessionId = getSessionId(sessionKey, forceNewSession)
 
     const levels = store.config?.consoleLogLevels ?? appconfig.consoleLogLevels
-    const maxEntries = Number(store.config?.consoleLogMaxEntries ?? appconfig.consoleLogMaxEntries) || 500
+    const maxEntries = Number(store.config?.consoleLogMaxEntries ?? appconfig.consoleLogMaxEntries) || 1000
     const flushInterval = Number(store.config?.consoleLogFlushInterval ?? appconfig.consoleLogFlushInterval) || 5000
+
+    const tel = getTelemetry()
+    if (tel) {
+      tel.consoleActive = true
+      tel.consoleSessionId = sessionId
+    }
 
     capture = createConsoleCapture({
       levels,
       maxEntries,
-      getRoute: () => store.cookieState?.lastRoute,
-      onThreshold: () => channel?.flush(),
+      getRoute: () => currentRoute,
+      onThreshold: () => {
+        setTimeout(() => channel?.flush(), 0)
+      },
+      onEntry: queueDevEntry,
     })
 
     channel = createAppendChannel({
@@ -102,18 +158,31 @@ export default defineNuxtPlugin(() => {
       isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
       options: { flushInterval },
       send: async (chunk, { keepalive }) => {
-        const participantId = store.cookieState?.participantId
+        const participantId = currentParticipantId
         const batch = { sessionId, seq: chunk.seq, entries: chunk.payload }
-        if (participantId) {
-          return postJson(`/api/participants/${encodeURIComponent(participantId)}/telemetry`, { consoleLogs: batch }, keepalive)
+        const url = participantId
+          ? `/api/participants/${encodeURIComponent(participantId)}/telemetry`
+          : '/api/console-logs'
+        const body = participantId ? { consoleLogs: batch } : batch
+        const res = await postJson(url, body, keepalive)
+        const t = getTelemetry()
+        if (t) {
+          if (res.status >= 200 && res.status < 300) t.consoleBatchesSent += 1
+          else if (res.status === 429 && res.marker) t.consoleActive = false
+          t.consolePending = Math.max(0, (channel?.pendingCount ?? 0) - (res.status >= 200 && res.status < 300 ? 1 : 0))
         }
-        return postJson('/api/console-logs', batch, keepalive)
+        return res
       },
     })
 
+    if (tel) tel.consolePending = channel.pendingCount
     channel.start()
 
-    const onHidden = () => channel?.hidden()
+    const onHidden = () => {
+      // Skip flushing if resetLocalState() just cleared our session key before reloading
+      if (!hasSessionId(sessionKey)) return
+      channel?.hidden()
+    }
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') onHidden()
     }
@@ -133,11 +202,24 @@ export default defineNuxtPlugin(() => {
   function stopCapture() {
     removeListeners?.()
     removeListeners = null
+    if (devFlushTimer) clearTimeout(devFlushTimer)
+    devFlushTimer = null
+    pendingDevEntries = []
     capture?.detach()
     capture = null
     channel?.stop()
     channel = null
+    const tel = getTelemetry()
+    if (tel) tel.consoleActive = false
   }
+
+  watch(
+    () => store.cookieState?.lastRoute,
+    (route) => {
+      currentRoute = route
+    },
+    { immediate: true },
+  )
 
   watch(
     () => Boolean(store.config?.captureConsoleLogs),
@@ -148,12 +230,24 @@ export default defineNuxtPlugin(() => {
     { immediate: true },
   )
 
-  // Flush queued pre-consent logs once the participant consents so the server backfills participantId
+  // Flush queued pre-consent logs once the participant consents so the server backfills participantId.
+  // If the participant ID changes from one participant to another (or is cleared), start a fresh
+  // console session so the new participant does not share the previous participant's batch budget.
   watch(
     () => store.cookieState?.participantId,
-    (id) => {
+    (id, prevId) => {
+      currentParticipantId = id
+      if (prevId && prevId !== id && capture) {
+        channel?.clear()
+        stopCapture()
+        if (store.config?.captureConsoleLogs && !store.browserEphemeral?.otherTab) {
+          startCapture(true)
+        }
+        return
+      }
       if (id && channel) channel.flush()
     },
+    { immediate: true },
   )
 
   // Stop telemetry when another tab takes over

@@ -27,6 +27,13 @@ const initDev = {
   pinnedRoute: null,
   mainView: 'devmode',
   docsPage: null, // the page open in Docs mode ('coding/steps.md')
+  dashboardMode: 'live', // 'live' or 'test' in Data Dashboard
+  dashboardViewMode: 'updated', // project grouping in Data Dashboard
+  dashboardProject: null, // selected project id in Data Dashboard
+  dashboardTab: 'overview', // workspace tab in Data Dashboard
+  dashboardRecord: null, // selected participant id in Data Dashboard
+  dashboardInspectorTab: 'summary', // participant inspector tab in Data Dashboard
+  dashboardDataPage: null, // selected pageData_* pill in Data Dashboard
   consoleBarHeight: 300,
   consoleBarTab: 'browse',
   sideBarTab: 'steps',
@@ -147,6 +154,18 @@ const initBrowserEphemeral = {
   // Another tab has the participant now ('newer-tab' or 'conflict'); this
   // one has stopped saving. False otherwise. See pauseForOtherTab().
   otherTab: false,
+  // Live client telemetry state for the dev console's Console & Telemetry tab
+  // (memory-only; never persisted inside participants.data).
+  telemetry: {
+    consoleActive: false,
+    consoleSessionId: null,
+    consoleBatchesSent: 0,
+    consolePending: 0,
+    consoleLogs: [],
+    interactionChunksSent: 0,
+    interactionEvents: 0,
+    domReplayChunksSent: 0,
+  },
   urls: {
     prolific: '/welcome/prolific?PROLIFIC_PID=XXXX&STUDY_ID=XXXX&SESSION_ID=XXXXX',
     cloudresearch:

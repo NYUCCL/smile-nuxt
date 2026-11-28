@@ -378,15 +378,16 @@ on the server to view every project in a shared database.
 
 ### Capturing browser console logs
 
-Browser console output and uncaught exceptions are not sent to the database by default.
-To enable capture for debugging a deployed study, set `VITE_CAPTURE_CONSOLE_LOGS=true` in
-`.env` or call `api.setRuntimeConfig('captureConsoleLogs', true)` in `design.js`.
+Browser console output (`log`, `info`, `debug`, `warn`, `error`) and uncaught exceptions
+are captured and sent to the database by default (`VITE_CAPTURE_CONSOLE_LOGS=true`). To
+disable capture, set `VITE_CAPTURE_CONSOLE_LOGS=false` in `.env` or call
+`api.setRuntimeConfig('captureConsoleLogs', false)` in `design.js`.
 
 Optional settings:
 
-- `VITE_CONSOLE_LOG_LEVELS` (default `warn,error,exception`): comma-separated subset of `log`, `warn`, `error`, `exception`.
+- `VITE_CONSOLE_LOG_LEVELS` (default `log,warn,error,exception`): comma-separated subset of `log`, `warn`, `error`, `exception`.
 - `VITE_CONSOLE_LOG_FLUSH_INTERVAL` (default `5000`): milliseconds between flushes.
-- `VITE_CONSOLE_LOG_MAX_ENTRIES` (default `500`): maximum captured entries per browser session before detaching automatically.
+- `VITE_CONSOLE_LOG_MAX_ENTRIES` (default `1000`): maximum captured entries per browser session before detaching automatically.
 
 Pre-consent batches are posted to `/api/console-logs` and linked to the participant's row
 once they consent. Captured logs are visible in the Data Dashboard under **Errors & Logs**

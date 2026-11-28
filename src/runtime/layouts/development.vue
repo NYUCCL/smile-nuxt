@@ -79,7 +79,7 @@ applyDevPalette()
       </DevScope>
 
       <!-- Main content area -->
-      <SidebarInset>
+      <SidebarInset class="min-w-0 overflow-hidden">
         <!-- Main app container for developer mode -->
         <div class="app-container">
           <!-- Presentation Mode - inline (shares DOM and store for dark mode sync) -->

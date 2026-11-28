@@ -127,8 +127,8 @@ export default {
   windowsizerAggressive: import.meta.env.VITE_WINDOWSIZER_AGGRESSIVE === 'true',
   anonymousMode: import.meta.env.VITE_ANONYMOUS_MODE === 'true',
   unpaidStudy: import.meta.env.VITE_UNPAID_STUDY === 'true',
-  captureConsoleLogs: import.meta.env.VITE_CAPTURE_CONSOLE_LOGS === 'true',
+  captureConsoleLogs: import.meta.env.VITE_CAPTURE_CONSOLE_LOGS !== 'false',
   consoleLogLevels: parseConsoleLogLevels(import.meta.env.VITE_CONSOLE_LOG_LEVELS),
   consoleLogFlushInterval: envNumber(import.meta.env.VITE_CONSOLE_LOG_FLUSH_INTERVAL, 5000),
-  consoleLogMaxEntries: envNumber(import.meta.env.VITE_CONSOLE_LOG_MAX_ENTRIES, 500),
+  consoleLogMaxEntries: envNumber(import.meta.env.VITE_CONSOLE_LOG_MAX_ENTRIES, 1000),
 }

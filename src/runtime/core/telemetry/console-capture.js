@@ -7,7 +7,7 @@
  */
 
 export const VALID_LOG_LEVELS = new Set(['log', 'warn', 'error', 'exception'])
-export const DEFAULT_LOG_LEVELS = ['warn', 'error', 'exception']
+export const DEFAULT_LOG_LEVELS = ['log', 'warn', 'error', 'exception']
 
 /**
  * Parse a level list from an env string ("warn,error") or array into a
@@ -34,18 +34,26 @@ export function parseConsoleLogLevels(value) {
   return out.length > 0 ? out : [...DEFAULT_LOG_LEVELS]
 }
 
+const MAX_FORMAT_DEPTH = 3
+const MAX_FORMAT_KEYS = 20
+
 /**
- * Safely stringify one console argument (handles Errors, circular references,
- * BigInts, symbols, and oversized objects).
- * @param {unknown} value - Argument passed to console.*
- * @returns {string} Serialized representation
+ * Budget-capped recursive formatter so logging huge objects (Vue VNodes,
+ * reactive proxies, DOM elements, or `window`) finishes in microseconds and
+ * never walks an unbounded object graph before truncation.
+ * @param {unknown} value - Value to format
+ * @param {number} maxChars - Character budget
+ * @param {number} depth - Current nesting depth
+ * @param {WeakSet<object>} seen - Cycle tracker
+ * @returns {string} Compact representation
  */
-export function formatArg(value) {
+function formatBounded(value, maxChars, depth, seen) {
   if (typeof value === 'string') return value
   if (value === null) return 'null'
   if (value === undefined) return 'undefined'
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value)
   if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`
   if (value instanceof Error) {
     const base = `${value.name || 'Error'}: ${value.message || ''}`.trim()
     if (value.stack) {
@@ -54,20 +62,93 @@ export function formatArg(value) {
     }
     return base
   }
-  const seen = new WeakSet()
+
+  // Fast O(1) summaries for browser host objects and Vue internals
+  if (typeof window !== 'undefined' && value === window) return '[Window]'
+  if (typeof Node !== 'undefined' && value instanceof Node) {
+    const tag = 'tagName' in value && typeof value.tagName === 'string' ? value.tagName.toLowerCase() : value.nodeName
+    const id = 'id' in value && value.id ? `#${value.id}` : ''
+    return `[Node <${tag}${id}>]`
+  }
+  const obj = /** @type {Record<string, unknown>} */ (value)
+  if (obj.__v_isVNode) {
+    const t = /** @type {Record<string, unknown> | string | undefined} */ (obj.type)
+    const name = typeof t === 'string' ? t : String(t?.__name || t?.name || 'VNode')
+    return `[VNode <${name}>]`
+  }
+  if (typeof obj.render === 'function' || typeof obj.setup === 'function') {
+    return `[Component ${String(obj.__name || obj.name || 'Anonymous')}]`
+  }
+
+  if (seen.has(obj)) return '[Circular]'
+  if (depth >= MAX_FORMAT_DEPTH) return Array.isArray(obj) ? `[Array(${obj.length})]` : '[Object]'
+  seen.add(obj)
+
   try {
-    return JSON.stringify(value, (_key, val) => {
-      if (typeof val === 'bigint') return `${val}n`
-      if (val && typeof val === 'object') {
-        if (seen.has(val)) return '[Circular]'
-        seen.add(val)
+    if (Array.isArray(obj)) {
+      const parts = []
+      let len = 2
+      const limit = Math.min(obj.length, MAX_FORMAT_KEYS)
+      for (let i = 0; i < limit; i += 1) {
+        const item = obj[i]
+        const s = typeof item === 'string'
+          ? JSON.stringify(item.length > 200 ? `${item.slice(0, 199)}…` : item)
+          : formatBounded(item, Math.max(32, maxChars - len), depth + 1, seen)
+        parts.push(s)
+        len += s.length + 1
+        if (len >= maxChars) {
+          parts.push('…')
+          return `[${parts.join(',')}]`
+        }
       }
-      return val
-    })
+      if (obj.length > limit) parts.push(`…+${obj.length - limit}`)
+      return `[${parts.join(',')}]`
+    }
+
+    const keys = Object.keys(obj)
+    const parts = []
+    let len = 2
+    const limit = Math.min(keys.length, MAX_FORMAT_KEYS)
+    for (let i = 0; i < limit; i += 1) {
+      const k = /** @type {string} */ (keys[i])
+      let v
+      try {
+        v = obj[k]
+      }
+      catch {
+        v = '[Unreadable]'
+      }
+      const s = typeof v === 'string'
+        ? JSON.stringify(v.length > 200 ? `${v.slice(0, 199)}…` : v)
+        : typeof v === 'bigint'
+          ? `"${v}n"`
+          : formatBounded(v, Math.max(32, maxChars - len), depth + 1, seen)
+      const pair = `${JSON.stringify(k)}:${s}`
+      parts.push(pair)
+      len += pair.length + 1
+      if (len >= maxChars) {
+        parts.push('"…":"…"')
+        return `{${parts.join(',')}}`
+      }
+    }
+    if (keys.length > limit) parts.push(`"…":"+${keys.length - limit}"`)
+    return `{${parts.join(',')}}`
   }
-  catch {
-    return String(value)
+  finally {
+    seen.delete(obj)
   }
+}
+
+/**
+ * Safely stringify one console argument (handles Errors, circular references,
+ * BigInts, symbols, Vue VNodes/components, DOM nodes, and oversized objects)
+ * within a strict time and character budget.
+ * @param {unknown} value - Argument passed to console.*
+ * @param {number} [maxChars] - Character budget
+ * @returns {string} Serialized representation
+ */
+export function formatArg(value, maxChars = 2048) {
+  return formatBounded(value, maxChars, 0, new WeakSet())
 }
 
 /**
@@ -77,7 +158,15 @@ export function formatArg(value) {
  * @returns {string} Joined message
  */
 export function formatConsoleArgs(args, maxChars = 2048) {
-  const joined = args.map(formatArg).join(' ')
+  const parts = []
+  let remaining = maxChars
+  for (const arg of args) {
+    if (remaining <= 0) break
+    const text = formatArg(arg, remaining)
+    parts.push(text)
+    remaining -= text.length + 1
+  }
+  const joined = parts.join(' ')
   if (joined.length <= maxChars) return joined
   return `${joined.slice(0, Math.max(0, maxChars - 1))}…`
 }
@@ -92,6 +181,7 @@ export function formatConsoleArgs(args, maxChars = 2048) {
  * @property {number} [maxMessageChars] - Max chars per entry message
  * @property {() => string | undefined} [getRoute] - Optional current route name getter
  * @property {() => void} [onThreshold] - Called when buffer reaches flush threshold
+ * @property {(entry: { time: number, type: string, message: string, route?: string }) => void} [onEntry] - Called for each captured entry
  */
 
 /**
@@ -103,11 +193,12 @@ export function createConsoleCapture(options = {}) {
     targetConsole = typeof console !== 'undefined' ? console : null,
     targetWindow = typeof window !== 'undefined' ? window : null,
     levels = DEFAULT_LOG_LEVELS,
-    maxEntries = 500,
+    maxEntries = 1000,
     maxPerFlush = 200,
     maxMessageChars = 2048,
     getRoute = () => undefined,
     onThreshold = () => {},
+    onEntry = () => {},
   } = options
 
   const enabledLevels = new Set(parseConsoleLogLevels(levels))
@@ -118,7 +209,7 @@ export function createConsoleCapture(options = {}) {
   let attached = false
   let reentrant = false
 
-  /** @type {Partial<Record<'log' | 'warn' | 'error', (...args: unknown[]) => void>>} */
+  /** @type {Partial<Record<'log' | 'info' | 'debug' | 'warn' | 'error', (...args: unknown[]) => void>>} */
   const originals = {}
 
   /** @param {string} type @param {string} message */
@@ -153,6 +244,12 @@ export function createConsoleCapture(options = {}) {
       reentrant = prevReentrant
     }
     buffer.push(entry)
+    try {
+      onEntry(entry)
+    }
+    catch {
+      // observer errors never break logging
+    }
     if (totalCaptured >= maxEntries) {
       detach()
       onThreshold()
@@ -175,15 +272,21 @@ export function createConsoleCapture(options = {}) {
     record('exception', `Unhandled promise rejection: ${formatArg(reason)}`)
   }
 
-  /** @type {readonly ('log' | 'warn' | 'error')[]} */
-  const METHODS = ['log', 'warn', 'error']
+  /** @type {ReadonlyArray<{ method: 'log' | 'info' | 'debug' | 'warn' | 'error', level: 'log' | 'warn' | 'error' }>} */
+  const METHOD_MAP = [
+    { method: 'log', level: 'log' },
+    { method: 'info', level: 'log' },
+    { method: 'debug', level: 'log' },
+    { method: 'warn', level: 'warn' },
+    { method: 'error', level: 'error' },
+  ]
 
   function attach() {
     if (attached) return
     attached = true
     if (targetConsole) {
-      for (const method of METHODS) {
-        if (!enabledLevels.has(method)) continue
+      for (const { method, level } of METHOD_MAP) {
+        if (!enabledLevels.has(level)) continue
         const orig = targetConsole[method]
         if (typeof orig !== 'function') continue
         originals[method] = orig
@@ -192,7 +295,7 @@ export function createConsoleCapture(options = {}) {
           if (reentrant) return
           reentrant = true
           try {
-            record(method, formatConsoleArgs(args, maxMessageChars))
+            record(level, formatConsoleArgs(args, maxMessageChars))
           }
           finally {
             reentrant = false
@@ -210,7 +313,7 @@ export function createConsoleCapture(options = {}) {
     if (!attached) return
     attached = false
     if (targetConsole) {
-      for (const method of METHODS) {
+      for (const { method } of METHOD_MAP) {
         const orig = originals[method]
         if (orig) targetConsole[method] = orig
       }

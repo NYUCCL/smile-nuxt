@@ -1,17 +1,26 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
-  AlertTriangle, Check, Copy, Lock, Trash2, Terminal, Activity, FileJson, Table2, Info, Link2, RefreshCw,
+  AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Lock, Trash2, Terminal, Activity, FileJson, Table2, Info, Link2, RefreshCw,
 } from 'lucide-vue-next'
 import RouteOrder from './RouteOrder.vue'
 import {
-  formatDate, formatDuration, formatBytes, participantStatus, statusLabel, participantDurationMs,
+  buildAgentDebugPrompt, copyToClipboard, extractQuizRows, formatDate, formatDuration, formatBytes,
+  isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, participantDurationMs,
 } from './dashboardFormat.js'
 
 const props = defineProps({
   projectId: {
     type: String,
     required: true,
+  },
+  project: {
+    type: Object,
+    default: null,
+  },
+  dbInfo: {
+    type: Object,
+    default: null,
   },
   record: {
     type: Object,
@@ -33,11 +42,15 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  initialPage: {
+    type: String,
+    default: null,
+  },
 })
 
-const emit = defineEmits(['select-participant', 'delete'])
+const emit = defineEmits(['select-participant', 'delete', 'update:tab', 'update:page'])
 
-const activeTab = ref('summary')
+const activeTab = ref(props.initialTab || 'summary')
 const jsonTarget = ref('data')
 const copied = ref(false)
 const confirmDelete = ref(false)
@@ -49,14 +62,65 @@ const privateError = ref(null)
 const privateData = ref(null)
 
 // Live participant console logs (#39), loaded on demand when Logs tab is active
+const LEVEL_RANK = { exception: 3, error: 2, warn: 1, log: 0 }
+const rankOf = type => LEVEL_RANK[type] || 0
 const consoleLogs = ref(null)
 const logsLoading = ref(false)
 const logsError = ref(null)
 const logLevelFilter = ref('all')
+const logSort = ref('severity')
 const logSearch = ref('')
+const copiedLogKey = ref(null)
+const expandedLogKeys = ref(new Set())
+
+function isLogExpanded(key) {
+  return expandedLogKeys.value.has(key)
+}
+
+function isLogCollapsed(key, msg) {
+  return isLongLogMessage(msg) && !expandedLogKeys.value.has(key)
+}
+
+function toggleLogExpanded(key) {
+  const next = new Set(expandedLogKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedLogKeys.value = next
+}
+
+async function copyPromptWithKey(key, prompt) {
+  if (await copyToClipboard(prompt)) {
+    copiedLogKey.value = key
+    setTimeout(() => {
+      if (copiedLogKey.value === key) copiedLogKey.value = null
+    }, 1500)
+  }
+}
+
+async function copyLogsForAgent() {
+  const prompt = buildAgentDebugPrompt({
+    project: props.project || { id: props.projectId },
+    dbInfo: props.dbInfo,
+    participant: props.record,
+    entries: filteredLogEntries.value,
+    filterSummary: `level=${logLevelFilter.value}, sort=${logSort.value}${logSearch.value.trim() ? `, search="${logSearch.value.trim()}"` : ''}`,
+  })
+  await copyPromptWithKey('all', prompt)
+}
+
+async function copySingleLogForAgent(entry, key) {
+  const prompt = buildAgentDebugPrompt({
+    project: props.project || { id: props.projectId },
+    dbInfo: props.dbInfo,
+    participant: props.record,
+    entries: [entry],
+    filterSummary: 'single log entry',
+  })
+  await copyPromptWithKey(key, prompt)
+}
 
 // Selected page in the Data / Trials tab
-const selectedPage = ref(null)
+const selectedPage = ref(props.initialPage || null)
 
 async function loadParticipantLogs() {
   if (!props.record?.id || !props.projectId) return
@@ -84,7 +148,7 @@ watch(() => props.record?.id, (newId) => {
   consoleLogs.value = null
   logsError.value = null
   jsonTarget.value = 'data'
-  selectedPage.value = null
+  selectedPage.value = props.initialPage || null
   if (props.initialTab) activeTab.value = props.initialTab
   if (newId && activeTab.value === 'logs') loadParticipantLogs()
 })
@@ -93,8 +157,23 @@ watch(() => props.initialTab, (tab) => {
   if (tab) activeTab.value = tab
 })
 
+watch(() => props.initialPage, (page) => {
+  selectedPage.value = page || null
+})
+
 watch(activeTab, (tab) => {
+  emit('update:tab', tab)
   if (tab === 'logs' && props.record?.id && consoleLogs.value === null && !logsLoading.value) {
+    loadParticipantLogs()
+  }
+})
+
+watch(selectedPage, (page) => {
+  emit('update:page', page)
+})
+
+onMounted(() => {
+  if (props.record?.id && activeTab.value === 'logs' && consoleLogs.value === null && !logsLoading.value) {
     loadParticipantLogs()
   }
 })
@@ -102,13 +181,18 @@ watch(activeTab, (tab) => {
 const filteredLogEntries = computed(() => {
   const entries = consoleLogs.value?.entries ?? []
   const q = logSearch.value.trim().toLowerCase()
-  return entries.filter((e) => {
+  const matched = entries.filter((e) => {
     if (logLevelFilter.value === 'errors' && e.type !== 'error' && e.type !== 'exception') return false
+    if (logLevelFilter.value === 'warn_error' && e.type !== 'error' && e.type !== 'exception' && e.type !== 'warn') return false
     if (logLevelFilter.value === 'warn' && e.type !== 'warn') return false
     if (logLevelFilter.value === 'log' && e.type !== 'log') return false
     if (q && !String(e.message || '').toLowerCase().includes(q) && !String(e.route || '').toLowerCase().includes(q)) return false
     return true
   })
+  if (logSort.value === 'severity') {
+    return [...matched].sort((a, b) => rankOf(b.type) - rankOf(a.type) || a.time - b.time)
+  }
+  return matched
 })
 
 function formatLogRelTime(ts) {
@@ -167,7 +251,7 @@ const activePageObj = computed(() => {
 })
 
 function tableColumns(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return null
+  if (!Array.isArray(rows) || rows.length < 2) return null
   if (!rows.every(r => r && typeof r === 'object' && !Array.isArray(r))) return null
   const keys = []
   const seen = new Set()
@@ -209,15 +293,11 @@ const prettyJson = computed(() => {
 })
 
 async function copyText(text) {
-  try {
-    await navigator.clipboard?.writeText(text)
+  if (await copyToClipboard(text)) {
     copied.value = true
     setTimeout(() => {
       copied.value = false
     }, 1500)
-  }
-  catch {
-    // clipboard unavailable in test/insecure context
   }
 }
 
@@ -603,6 +683,80 @@ async function togglePrivateData() {
                   Empty visit.
                 </p>
                 <div
+                  v-else-if="extractQuizRows(visit.rows)"
+                  class="sd-table-scroll"
+                >
+                  <table class="sd-data-table sd-kv-table">
+                    <thead>
+                      <tr>
+                        <th>Page</th>
+                        <th>Question</th>
+                        <th>Answer</th>
+                        <th>Expected</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        v-for="(q, qIdx) in extractQuizRows(visit.rows)"
+                        :key="qIdx"
+                      >
+                        <td class="sd-mono sd-kv-key">
+                          {{ q.page || `#${q.attempt}` }}
+                        </td>
+                        <td class="sd-kv-wrap">
+                          {{ q.question }}
+                        </td>
+                        <td class="sd-mono sd-kv-wrap">
+                          {{ q.answer }}
+                        </td>
+                        <td class="sd-mono sd-kv-wrap">
+                          {{ q.correct }}
+                        </td>
+                        <td>
+                          <span
+                            class="sd-status-pill"
+                            :class="q.isCorrect ? 'is-done' : 'is-error'"
+                          >{{ q.isCorrect ? 'Correct' : 'Wrong' }}</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div
+                  v-else-if="singleFormEntries(visit.rows)"
+                  class="sd-table-scroll"
+                >
+                  <table class="sd-data-table sd-kv-table">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        v-for="item in singleFormEntries(visit.rows)"
+                        :key="item.key"
+                      >
+                        <td class="sd-mono sd-kv-key">
+                          {{ item.key }}
+                        </td>
+                        <td class="sd-kv-wrap">
+                          <pre
+                            v-if="item.isNested"
+                            class="sd-kv-pre"
+                          >{{ JSON.stringify(item.value, null, 2) }}</pre>
+                          <span
+                            v-else
+                            class="sd-mono"
+                          >{{ formatCell(item.value) }}</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div
                   v-else-if="tableColumns(visit.rows)"
                   class="sd-table-scroll"
                 >
@@ -687,31 +841,23 @@ async function togglePrivateData() {
                   class="sd-label"
                 >({{ filteredLogEntries.length }} / {{ consoleLogs.entries.length }})</span>
               </span>
-              <div class="sd-log-controls">
-                <input
-                  v-model="logSearch"
-                  type="text"
-                  placeholder="Filter logs…"
-                  class="sd-log-input"
+              <div class="sd-log-actions">
+                <button
+                  type="button"
+                  class="sd-btn-ghost sd-agent-fixed"
+                  title="Copy a debugging prompt with subject context and all visible console logs matching the current filter"
+                  @click="copyLogsForAgent"
                 >
-                <select
-                  v-model="logLevelFilter"
-                  aria-label="Filter console log level"
-                  class="sd-log-select"
-                >
-                  <option value="all">
-                    All levels
-                  </option>
-                  <option value="errors">
-                    Errors &amp; exceptions
-                  </option>
-                  <option value="warn">
-                    Warnings
-                  </option>
-                  <option value="log">
-                    Logs
-                  </option>
-                </select>
+                  <Check
+                    v-if="copiedLogKey === 'all'"
+                    class="size-3"
+                  />
+                  <Copy
+                    v-else
+                    class="size-3"
+                  />
+                  <span>{{ copiedLogKey === 'all' ? 'Copied' : 'Copy for my agent' }}</span>
+                </button>
                 <button
                   type="button"
                   class="sd-btn-ghost"
@@ -725,6 +871,48 @@ async function togglePrivateData() {
                   />
                 </button>
               </div>
+            </div>
+
+            <div class="sd-log-controls">
+              <input
+                v-model="logSearch"
+                type="text"
+                placeholder="Filter logs…"
+                class="sd-log-input"
+              >
+              <select
+                v-model="logLevelFilter"
+                aria-label="Filter console log level"
+                class="sd-log-select"
+              >
+                <option value="all">
+                  All levels
+                </option>
+                <option value="warn_error">
+                  Warnings &amp; errors
+                </option>
+                <option value="errors">
+                  Errors &amp; exceptions
+                </option>
+                <option value="warn">
+                  Warnings
+                </option>
+                <option value="log">
+                  Logs
+                </option>
+              </select>
+              <select
+                v-model="logSort"
+                aria-label="Sort console logs"
+                class="sd-log-select"
+              >
+                <option value="severity">
+                  Errors &amp; warnings first
+                </option>
+                <option value="time">
+                  Chronological
+                </option>
+              </select>
             </div>
 
             <p
@@ -743,7 +931,7 @@ async function togglePrivateData() {
               v-else-if="(consoleLogs?.entries?.length ?? 0) === 0"
               class="sd-help"
             >
-              No console logs captured for this participant. Enable <code>VITE_CAPTURE_CONSOLE_LOGS=true</code> to record client logs.
+              No console logs captured for this participant yet. Console output and uncaught exceptions appear here automatically.
             </p>
             <p
               v-else-if="filteredLogEntries.length === 0"
@@ -761,13 +949,48 @@ async function togglePrivateData() {
                 class="sd-log-item"
                 :class="`is-${entry.type}`"
               >
+                <button
+                  v-if="isLongLogMessage(entry.message)"
+                  type="button"
+                  class="sd-log-expand"
+                  :aria-label="isLogExpanded(`${entry.sessionId}-${entry.seq}-${i}`) ? 'Collapse log message' : 'Expand log message'"
+                  @click="toggleLogExpanded(`${entry.sessionId}-${entry.seq}-${i}`)"
+                >
+                  <ChevronDown
+                    v-if="isLogExpanded(`${entry.sessionId}-${entry.seq}-${i}`)"
+                    class="size-3"
+                  />
+                  <ChevronRight
+                    v-else
+                    class="size-3"
+                  />
+                </button>
                 <span class="sd-log-time">{{ formatLogRelTime(entry.time) }}</span>
                 <span class="sd-log-level">{{ entry.type }}</span>
                 <span
                   v-if="entry.route"
                   class="sd-log-route"
                 >{{ entry.route }}</span>
-                <span class="sd-log-msg">{{ entry.message }}</span>
+                <span
+                  class="sd-log-msg"
+                  :class="{ 'is-collapsed': isLogCollapsed(`${entry.sessionId}-${entry.seq}-${i}`, entry.message) }"
+                >{{ isLogCollapsed(`${entry.sessionId}-${entry.seq}-${i}`, entry.message) ? logPreview(entry.message) : entry.message }}</span>
+                <button
+                  type="button"
+                  class="sd-log-copy"
+                  title="Copy this log entry for my agent"
+                  aria-label="Copy this log entry for my agent"
+                  @click="copySingleLogForAgent(entry, `${entry.sessionId}-${entry.seq}-${i}`)"
+                >
+                  <Check
+                    v-if="copiedLogKey === `${entry.sessionId}-${entry.seq}-${i}`"
+                    class="size-3"
+                  />
+                  <Copy
+                    v-else
+                    class="size-3"
+                  />
+                </button>
               </div>
             </div>
           </div>
@@ -881,7 +1104,10 @@ async function togglePrivateData() {
   display: flex;
   flex-direction: column;
   height: 100%;
+  width: 100%;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   background: var(--sd-bg);
 }
 
@@ -1018,7 +1244,9 @@ async function togglePrivateData() {
 .sd-insp-body {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .sd-insp-panel {
@@ -1026,6 +1254,8 @@ async function togglePrivateData() {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sd-callout {
@@ -1093,6 +1323,8 @@ async function togglePrivateData() {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sd-card-head {
@@ -1100,6 +1332,15 @@ async function togglePrivateData() {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sd-log-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
 }
 
 .sd-card-title {
@@ -1174,10 +1415,14 @@ async function togglePrivateData() {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sd-table-scroll {
   overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--sd-line);
   border-radius: var(--sd-radius);
   background: var(--sd-bg);
@@ -1199,6 +1444,31 @@ async function togglePrivateData() {
   text-align: left;
   border-bottom: 1px solid var(--sd-line);
   white-space: nowrap;
+}
+
+.sd-kv-table th,
+.sd-kv-table td {
+  vertical-align: top;
+}
+
+.sd-kv-key {
+  color: var(--sd-text-muted);
+  white-space: nowrap;
+  width: 1%;
+}
+
+.sd-kv-wrap {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.sd-kv-pre {
+  margin: 0;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--sd-font-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .sd-data-table th {
@@ -1301,6 +1571,9 @@ async function togglePrivateData() {
   background: var(--sd-bg);
   max-height: 420px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  width: 100%;
 }
 
 .sd-log-item {
@@ -1313,6 +1586,9 @@ async function togglePrivateData() {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: var(--sd-font-xs);
   line-height: 1.4;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .sd-log-item:last-child {
@@ -1364,8 +1640,39 @@ async function togglePrivateData() {
 .sd-log-msg {
   color: var(--sd-text);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
+}
+
+.sd-log-msg.is-collapsed {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sd-log-expand,
+.sd-log-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1rem;
+  border-radius: 3px;
+  color: var(--sd-text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.sd-log-expand:hover,
+.sd-log-copy:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+
+.sd-agent-fixed {
+  min-width: 8.75rem;
+  justify-content: center;
+  white-space: nowrap;
 }
 </style>

@@ -211,6 +211,9 @@ function resetDevState() {
               <SelectItem value="config">
                 Config
               </SelectItem>
+              <SelectItem value="telemetry">
+                Telemetry
+              </SelectItem>
             </SelectContent>
           </Select>
           <Switch

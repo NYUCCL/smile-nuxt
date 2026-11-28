@@ -10,9 +10,9 @@ import SmileDevDashboardView from '../../src/runtime/components/dev/dashboard/Sm
 import MiniBarChart from '../../src/runtime/components/dev/dashboard/MiniBarChart.vue'
 import RouteOrder from '../../src/runtime/components/dev/dashboard/RouteOrder.vue'
 import {
-  formatDate, toMillis, formatDuration, formatBytes, participantStatus, statusLabel, participantDurationMs,
+  buildAgentDebugPrompt, copyToClipboard, extractQuizRows, formatDate, toMillis, formatDuration, formatBytes, isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, participantDurationMs,
 } from '../../src/runtime/components/dev/dashboard/dashboardFormat.js'
-import { mountComponent, moduleComponents } from '../components/mount'
+import { createStore, mountComponent, moduleComponents } from '../components/mount'
 
 const PROJECTS = [
   { id: 'p-alpha', owner: 'zoe', repo: 'alpha', branch: 'main', mode: 'live', recordCount: 3, errorCount: 0, lastUpdated: '2026-01-01T00:00:00Z' },
@@ -31,6 +31,7 @@ const RECORDS = [
     id: 'rec-2', createdAt: null, updatedAt: null,
     consented: true, done: false, withdrawn: true, recruitmentService: 'web',
     startedAt: 1000, endedAt: 31000, dataBytes: 512, saveCount: 2, oversize: true, lastError: 'Record over size limit',
+    consoleErrorCount: 2,
   },
   {
     id: 'rec-3', createdAt: 'yesterday-ish', updatedAt: 'yesterday-ish',
@@ -114,6 +115,28 @@ const FULL_RECORD = {
         timestamps: [1000, 2000],
       },
     },
+    pageData_demograph: {
+      visit_0: {
+        data: [{ age: '34', gender: 'Male', extra: { nested: true } }],
+        timestamps: [2500],
+      },
+    },
+    pageData_quiz: {
+      visit_0: {
+        data: [{
+          phase: 'instructionsQuiz',
+          persist: { attempts: 1 },
+          questions: [{
+            id: 'pg1',
+            questions: [
+              { id: 'q1', question: 'What color is the sky?', correctAnswer: ['blue'], answer: 'blue' },
+              { id: 'q2', question: 'Select lab members', correctAnswer: ['Pat', 'Ellen'], answer: ['Pat'] },
+            ],
+          }],
+        }],
+        timestamps: [2600],
+      },
+    },
     pageData_notes: {
       visit_0: {
         data: ['free text'],
@@ -126,9 +149,13 @@ const FULL_RECORD = {
 let fetchMock
 let routes
 
-async function mountDashboard() {
-  const wrapper = mountComponent(SmileDevDashboardView)
+async function mountDashboard(devOverrides = null) {
+  const { pinia, store } = createStore((s) => {
+    if (devOverrides) Object.assign(s.dev, devOverrides)
+  })
+  const wrapper = mountComponent(SmileDevDashboardView, { pinia })
   await flushPromises()
+  wrapper.store = store
   return wrapper
 }
 
@@ -163,17 +190,31 @@ describe('SmileDevDashboardView', () => {
       projects: async () => PROJECTS,
       stats: async () => STATS,
       projectLogs: async () => ({
-        summary: { totalBatches: 2, preConsentBatches: 1, errorCount: 2, warnCount: 1 },
+        summary: { totalBatches: 3, preConsentBatches: 1, errorCount: 2, warnCount: 1 },
         batches: [
+          {
+            sessionId: 'info-sess-1', participantId: 'rec/1', seq: 0, errorCount: 0, warnCount: 0,
+            createdAt: '2026-02-03T10:10:00Z',
+            entries: [{ time: 3500, type: 'log', message: 'Routine log', route: 'welcome' }],
+          },
           {
             sessionId: 'pre-sess-1', participantId: null, seq: 0, errorCount: 1, warnCount: 0,
             createdAt: '2026-02-03T10:00:00Z',
-            entries: [{ time: 1500, type: 'exception', message: 'Pre-consent boom', route: 'welcome' }],
+            entries: [{ time: 1500, type: 'exception', message: 'Pre-consent boom\nLine 2 stack trace details', route: 'welcome' }],
           },
           {
             sessionId: 'post-sess-1', participantId: 'rec-2', seq: 1, errorCount: 1, warnCount: 1,
             createdAt: '2026-02-03T10:05:00Z',
-            entries: [{ time: 2500, type: 'error', message: 'Task failed', route: 'task' }],
+            entries: [
+              { time: 2400, type: 'warn', message: 'Slow asset', route: 'task' },
+              { time: 2500, type: 'error', message: 'Task failed', route: 'task' },
+              { time: 2600, type: 'error', message: 'Second error', route: 'task' },
+            ],
+          },
+          {
+            sessionId: 'post-sess-2', participantId: 'rec-2', seq: 2, errorCount: 1, warnCount: 1,
+            createdAt: '2026-02-03T10:04:00Z',
+            entries: [{ time: 2300, type: 'error', message: 'Earlier error', route: 'task' }],
           },
         ],
       }),
@@ -183,8 +224,9 @@ describe('SmileDevDashboardView', () => {
         errorCount: 1,
         warnCount: 1,
         entries: [
+          { time: 2000, type: 'log', message: 'Started task', route: 'task', sessionId: 'post-sess-1', seq: 1 },
           { time: 2500, type: 'warn', message: 'Low fps', route: 'task', sessionId: 'post-sess-1', seq: 1 },
-          { time: 3000, type: 'error', message: 'Task failed', route: 'task', sessionId: 'post-sess-1', seq: 1 },
+          { time: 3000, type: 'error', message: `Task failed\n${'x'.repeat(200)}`, route: 'task', sessionId: 'post-sess-1', seq: 1 },
         ],
       }),
       participants: async () => RECORDS,
@@ -218,15 +260,6 @@ describe('SmileDevDashboardView', () => {
       expect(cards(wrapper)[0].find('.error-dot').exists()).toBe(true)
       expect(wrapper.find('.db-pill').text()).toBe('Local SQLite')
       expect(wrapper.find('.db-pill.is-scope').text()).toBe('All repos')
-    })
-
-    it('collapses and re-opens the project rail', async () => {
-      const wrapper = await mountDashboard()
-      expect(pane(wrapper, 'projects').exists()).toBe(true)
-      await wrapper.find('button[title="Hide projects"]').trigger('click')
-      expect(pane(wrapper, 'projects').exists()).toBe(false)
-      await wrapper.find('button[title="Show projects"]').trigger('click')
-      expect(pane(wrapper, 'projects').exists()).toBe(true)
     })
 
     it('counts real and testing projects and switches mode tabs', async () => {
@@ -309,13 +342,69 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.text()).toContain('Pre-consent boom')
       expect(wrapper.text()).toContain('Task failed')
 
+      // Default severity sort floats exceptions/errors above newer plain log batches
+      const batchTexts = () => wrapper.findAll('.sd-log-batch').map(b => b.text())
+      expect(batchTexts()[0]).toContain('Pre-consent boom')
+      expect(batchTexts()[1]).toContain('Task failed')
+      expect(batchTexts()[2]).toContain('Earlier error')
+      expect(batchTexts()[3]).toContain('Routine log')
+
+      // Switch to newest-first sort and test level filters (warn_error, errors, warn)
+      const projSort = wrapper.find('select[aria-label="Sort project logs"]')
+      const projLevel = wrapper.find('select[aria-label="Filter project log level"]')
+      await projSort.setValue('newest')
+      expect(batchTexts()[0]).toContain('Routine log')
+      await projSort.setValue('severity')
+
+      await projLevel.setValue('warn_error')
+      expect(wrapper.text()).not.toContain('Routine log')
+      expect(wrapper.text()).toContain('Slow asset')
+      await projLevel.setValue('errors')
+      expect(wrapper.text()).not.toContain('Slow asset')
+      expect(wrapper.text()).toContain('Task failed')
+      await projLevel.setValue('warn')
+      expect(wrapper.text()).toContain('Slow asset')
+      expect(wrapper.text()).not.toContain('Task failed')
+      await projLevel.setValue('all')
+
       // Toggle pre-consent filter
       await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[1].trigger('click')
       expect(wrapper.text()).toContain('Pre-consent boom')
       expect(wrapper.text()).not.toContain('Task failed')
       await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[0].trigger('click')
 
-      // Clicking a participant ID in a console log batch opens straight to the Logs tab
+      // Copy save failures (all + single), copy console logs (all + single batch + single entry), and expand/collapse
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      await wrapper.find('.sd-push-right').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(1)
+      expect(writeText.mock.calls[0][0]).toContain('Save Failures & Warnings (1)')
+
+      await wrapper.find('.sd-err-row .sd-agent-btn.is-sm').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(2)
+      expect(writeText.mock.calls[1][0]).toContain('single save issue (rec-2)')
+
+      await wrapper.find('.sd-log-toolbar .sd-agent-btn').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(3)
+      expect(writeText.mock.calls[2][0]).toContain('debugging a SMILE experiment run')
+      expect(writeText.mock.calls[2][0]).toContain('Local SQLite')
+      expect(writeText.mock.calls[2][0]).toContain('Pre-consent boom')
+
+      await wrapper.find('.sd-log-batch .sd-agent-btn.is-sm').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(4)
+      expect(writeText.mock.calls[3][0]).toContain('batch #0')
+
+      await wrapper.find('.sd-log-copy').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(5)
+      expect(writeText.mock.calls[4][0]).toContain('single log entry')
+
+      // Long multi-line entry starts collapsed and expands/collapses on toggle
+      expect(wrapper.text()).not.toContain('Line 2 stack trace details')
+      await wrapper.find('.sd-log-expand').trigger('click')
+      expect(wrapper.text()).toContain('Line 2 stack trace details')
+      await wrapper.find('.sd-log-expand').trigger('click')
+      expect(wrapper.text()).not.toContain('Line 2 stack trace details')
+
       await wrapper.find('.sd-link-id').trigger('click')
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2')
@@ -355,6 +444,8 @@ describe('SmileDevDashboardView', () => {
       const wrapper = await mountDashboard()
       await openParticipants(wrapper, 0)
       expect(records(wrapper)).toHaveLength(3)
+      const rec2Tags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
+      expect(rec2Tags).toEqual(['Withdrawn', 'Oversize', '2 err'])
 
       // Status filter: errors only
       await wrapper.find('select[aria-label="Filter by status"]').setValue('errors')
@@ -393,20 +484,58 @@ describe('SmileDevDashboardView', () => {
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2/private')
       expect(wrapper.text()).toContain('P99')
 
-      // Data tab: trial table + switching to non-table pageData
+      // Data tab: trial table, vertical key-value form (demograph), quiz Q&A table, and raw fallback (notes)
       await inspTab(wrapper, 'Data').trigger('click')
       expect(wrapper.find('.sd-data-table').exists()).toBe(true)
       expect(wrapper.text()).toContain('420')
-      await wrapper.findAll('.sd-page-pill')[1].trigger('click')
+      await wrapper.findAll('.sd-page-pill').find(p => p.text().includes('demograph')).trigger('click')
+      expect(wrapper.text()).toContain('Field')
+      expect(wrapper.text()).toContain('34')
+      expect(wrapper.text()).toContain('"nested": true')
+      await wrapper.findAll('.sd-page-pill').find(p => p.text().includes('quiz')).trigger('click')
+      expect(wrapper.text()).toContain('What color is the sky?')
+      expect(wrapper.text()).toContain('Correct')
+      expect(wrapper.text()).toContain('Wrong')
+      await wrapper.findAll('.sd-page-pill').find(p => p.text().includes('notes')).trigger('click')
       expect(wrapper.text()).toContain('free text')
 
-      // Logs tab: fetches live participant console logs and filters by level/search/refresh/error
+      // Logs tab: severity sort puts error -> warn -> log; supports warn_error/errors/warn/log filters & chronological sort
       await inspTab(wrapper, 'Logs').trigger('click')
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2/console-logs')
-      expect(wrapper.text()).toContain('Low fps')
-      expect(wrapper.text()).toContain('Task failed')
+      const logItems = () => wrapper.findAll('.sd-log-item').map(el => el.text())
+      expect(logItems()[0]).toContain('Task failed')
+      expect(logItems()[1]).toContain('Low fps')
+      expect(logItems()[2]).toContain('Started task')
+
+      // Copy all + copy individual log entry + expand/collapse long log in participant Logs tab
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      const copyAgentBtn = wrapper.findAll('button').find(b => b.text().includes('Copy for my agent'))
+      await copyAgentBtn.trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(1)
+      expect(writeText.mock.calls[0][0]).toContain('Participant ID: `rec-2`')
+      expect(writeText.mock.calls[0][0]).toContain('private_data')
+      expect(writeText.mock.calls[0][0]).toContain('Task failed')
+
+      await wrapper.find('.sd-log-copy').trigger('click')
+      expect(writeText).toHaveBeenCalledTimes(2)
+      expect(writeText.mock.calls[1][0]).toContain('single log entry')
+
+      expect(wrapper.text()).not.toContain('x'.repeat(200))
+      await wrapper.find('.sd-log-expand').trigger('click')
+      expect(wrapper.text()).toContain('x'.repeat(200))
+      await wrapper.find('.sd-log-expand').trigger('click')
+      expect(wrapper.text()).not.toContain('x'.repeat(200))
+
+      await wrapper.find('select[aria-label="Sort console logs"]').setValue('time')
+      expect(logItems()[0]).toContain('Started task')
+      await wrapper.find('select[aria-label="Sort console logs"]').setValue('severity')
+
       const levelSel = wrapper.find('select[aria-label="Filter console log level"]')
+      await levelSel.setValue('warn_error')
+      expect(wrapper.text()).not.toContain('Started task')
+      expect(wrapper.text()).toContain('Low fps')
       await levelSel.setValue('errors')
       expect(wrapper.text()).not.toContain('Low fps')
       expect(wrapper.text()).toContain('Task failed')
@@ -414,8 +543,10 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.text()).toContain('Low fps')
       expect(wrapper.text()).not.toContain('Task failed')
       await levelSel.setValue('log')
-      expect(wrapper.text()).toContain('No log entries match')
+      expect(wrapper.text()).toContain('Started task')
       await levelSel.setValue('all')
+      await wrapper.find('input[placeholder="Filter logs…"]').setValue('nomatch')
+      expect(wrapper.text()).toContain('No log entries match')
       await wrapper.find('input[placeholder="Filter logs…"]').setValue('fps')
       expect(wrapper.text()).toContain('Low fps')
       expect(wrapper.text()).not.toContain('Task failed')
@@ -536,11 +667,69 @@ describe('SmileDevDashboardView', () => {
       await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[1].trigger('click')
       expect(wrapper.text()).toContain('No pre-consent console log batches captured')
     })
+
+    it('persists and restores mode, project, workspace tab, participant, inspector tab, and data page across reloads', async () => {
+      const first = await mountDashboard()
+      await openParticipants(first, 0)
+      await records(first).find(r => r.text().includes('rec-2')).trigger('click')
+      await flushPromises()
+      await inspTab(first, 'Data').trigger('click')
+      await first.findAll('.sd-page-pill').find(p => p.text().includes('quiz')).trigger('click')
+      await flushPromises()
+
+      expect(first.store.dev.dashboardProject).toBe('p-beta')
+      expect(first.store.dev.dashboardTab).toBe('participants')
+      expect(first.store.dev.dashboardRecord).toBe('rec-2')
+      expect(first.store.dev.dashboardInspectorTab).toBe('data')
+      expect(first.store.dev.dashboardDataPage).toBe('quiz')
+
+      // Simulate reload with saved dev cookie state
+      const restored = await mountDashboard({ ...first.store.dev })
+      expect(restored.find('.sd-insp-id').text()).toBe('rec-2')
+      expect(inspTab(restored, 'Data').attributes('data-state')).toBe('active')
+      expect(restored.text()).toContain('What color is the sky?')
+
+      // Simulate reload while on testing mode + Logs tab
+      const logsRestored = await mountDashboard({
+        dashboardMode: 'test',
+        dashboardViewMode: 'branch',
+        dashboardProject: 'p/test 1',
+        dashboardTab: 'participants',
+        dashboardRecord: 'rec-2',
+        dashboardInspectorTab: 'logs',
+      })
+      expect(cardNames(logsRestored)).toEqual(['gamma/main'])
+      expect(inspTab(logsRestored, 'Logs').attributes('data-state')).toBe('active')
+      expect(fetchMock).toHaveBeenCalledWith('/api/projects/p%2Ftest%201/participants/rec-2/console-logs')
+
+      // Stale saved project or stale saved record clears cleanly
+      const staleProj = await mountDashboard({
+        dashboardMode: 'live',
+        dashboardProject: 'missing-project',
+        dashboardRecord: 'missing-rec',
+        dashboardTab: 'invalid-tab',
+        dashboardViewMode: 'invalid-view',
+        dashboardInspectorTab: 'invalid-insp',
+      })
+      expect(staleProj.store.dev.dashboardProject).toBeNull()
+      expect(staleProj.store.dev.dashboardRecord).toBeNull()
+      expect(staleProj.find('.workspace-empty').exists()).toBe(true)
+
+      const staleRec = await mountDashboard({
+        dashboardMode: 'live',
+        dashboardProject: 'p-beta',
+        dashboardTab: 'errors',
+        dashboardRecord: 'missing-rec',
+      })
+      expect(staleRec.store.dev.dashboardProject).toBe('p-beta')
+      expect(staleRec.store.dev.dashboardRecord).toBeNull()
+      expect(wsTab(staleRec, 'Errors').attributes('data-state')).toBe('active')
+    })
   })
 })
 
 describe('dashboardFormat and chart helpers', () => {
-  it('formats dates, durations, bytes, and statuses across all edge cases', () => {
+  it('formats dates, durations, bytes, and statuses across all edge cases', async () => {
     expect(formatDate(null)).toBe('—')
     expect(formatDate('not-a-date')).toBe('not-a-date')
     expect(toMillis(null)).toBe(0)
@@ -564,6 +753,66 @@ describe('dashboardFormat and chart helpers', () => {
     expect(statusLabel('not_consented')).toBe('No consent')
     expect(participantDurationMs({ startedAt: 10, endedAt: 5 })).toBeNull()
     expect(participantDurationMs({ startedAt: 10, endedAt: 60 })).toBe(50)
+
+    const fullPrompt = buildAgentDebugPrompt({
+      project: { id: 'nyuccl:stroop:main:live', owner: 'nyuccl', repo: 'stroop', branch: 'main', mode: 'live' },
+      dbInfo: { type: 'Turso', url: 'libsql://db.turso.io' },
+      participant: {
+        ...FULL_RECORD,
+        currentRoute: 'task',
+        syncStatus: 'error',
+        data: { ...FULL_RECORD.data, smileConfig: { smileVersion: '0.2.0', github: { lastCommitHash: 'abc1234' } } },
+      },
+      problems: STATS.problems,
+      entries: [
+        { time: 1700000000000, type: 'error', route: 'task', message: 'boom' },
+        { time: 'bad', type: 'warn', message: 'no route' },
+      ],
+      filterSummary: 'level=all',
+      maxEntries: 1,
+    })
+    expect(fullPrompt).toContain('Real (`live`)')
+    expect(fullPrompt).toContain('libsql://db.turso.io')
+    expect(fullPrompt).toContain('0.2.0')
+    expect(fullPrompt).toContain('1 of 2 entries')
+    expect(fullPrompt).toContain('consent -> task')
+
+    const emptyPrompt = buildAgentDebugPrompt({
+      project: { id: 'p-1', mode: 'test' },
+      dbInfo: { type: 'Local SQLite' },
+      participant: { id: 'p-flat', saveCount: 0, dataBytes: null, oversize: false, smileConfig: { smileVersion: '0.2.0' } },
+      problems: [{ id: 'p-flat', oversize: false, warningCount: 0, lastError: '' }],
+      batches: [{ participantId: 'p-flat' }],
+    })
+    expect(emptyPrompt).toContain('Testing (`test`)')
+    expect(emptyPrompt).toContain('No console log entries')
+    expect(buildAgentDebugPrompt()).toContain('No console log entries')
+    expect(isLongLogMessage('short')).toBe(false)
+    expect(isLongLogMessage('line1\nline2')).toBe(true)
+    expect(logPreview('line1\nline2')).toBe('line1…')
+    expect(logPreview('a'.repeat(200))).toHaveLength(160)
+    expect(logPreview('short')).toBe('short')
+    expect(await copyToClipboard('hi')).toBeTypeOf('boolean')
+
+    // extractQuizRows & singleFormEntries edge cases
+    expect(extractQuizRows(null)).toBeNull()
+    expect(extractQuizRows([])).toBeNull()
+    expect(extractQuizRows([{ phase: 'other' }])).toBeNull()
+    expect(extractQuizRows([{ phase: 'instructionsQuiz', questions: [null, { id: 'p1', questions: null }] }])).toBeNull()
+    expect(extractQuizRows([{
+      phase: 'instructionsQuiz',
+      questions: [{ id: '', questions: [{ id: 'q1', answer: '', correctAnswer: null }] }],
+    }])).toEqual([{ attempt: 1, page: '', question: 'q1', answer: '—', correct: '—', isCorrect: false }])
+
+    expect(singleFormEntries(null)).toBeNull()
+    expect(singleFormEntries([{ a: 1 }, { b: 2 }])).toBeNull()
+    expect(singleFormEntries([123])).toBeNull()
+    expect(singleFormEntries([[1]])).toBeNull()
+    expect(singleFormEntries([{}])).toBeNull()
+    expect(singleFormEntries([{ a: null, b: { c: 1 } }])).toEqual([
+      { key: 'a', value: null, isNested: false },
+      { key: 'b', value: { c: 1 }, isNested: true },
+    ])
   })
 
   it('MiniBarChart handles empty, all-zero, vertical hover tooltip, and horizontal footer', async () => {

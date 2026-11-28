@@ -81,12 +81,14 @@ describe('dev actions', () => {
       expect(api.store.dev.consoleBarTab).toBe('browse')
     })
 
-    it('goes browse → log → config → browse', () => {
+    it('goes browse → log → config → telemetry → browse', () => {
       api.store.dev.showConsoleBar = true
       expect(actions.cycleConsoleTab(api)).toEqual({ action: 'Switched to Log Tab' })
       expect(api.store.dev.consoleBarTab).toBe('log')
       expect(actions.cycleConsoleTab(api)).toEqual({ action: 'Switched to Config Tab' })
       expect(api.store.dev.consoleBarTab).toBe('config')
+      expect(actions.cycleConsoleTab(api)).toEqual({ action: 'Switched to Telemetry Tab' })
+      expect(api.store.dev.consoleBarTab).toBe('telemetry')
       expect(actions.cycleConsoleTab(api)).toEqual({ action: 'Switched to Browse Tab' })
       expect(api.store.dev.consoleBarTab).toBe('browse')
     })
@@ -94,7 +96,7 @@ describe('dev actions', () => {
 
   it('every tab the cycles reach has a label', () => {
     expect(Object.keys(actions.SIDEBAR_TABS)).toEqual(['steps', 'randomization', 'db'])
-    expect(Object.keys(actions.CONSOLE_TABS)).toEqual(['browse', 'log', 'config'])
+    expect(Object.keys(actions.CONSOLE_TABS)).toEqual(['browse', 'log', 'config', 'telemetry'])
   })
 
   it('showSideBarTab opens the sidebar on the tab and names it', () => {

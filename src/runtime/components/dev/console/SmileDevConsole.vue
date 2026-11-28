@@ -1,13 +1,15 @@
 <script setup>
-import { ChevronDown, Database, Settings, Terminal } from 'lucide-vue-next'
+import { Activity, ChevronDown, Database, Settings, Terminal } from 'lucide-vue-next'
 /**
  * @fileoverview Main console component for developer mode
- * Provides a tabbed interface for database browsing, log viewing, and configuration
+ * Provides a tabbed interface for database browsing, log viewing, configuration,
+ * and live console/telemetry capture
  */
 
 import ConsoleDatabaseBrowsePanel from './ConsoleDatabaseBrowsePanel.vue'
 import ConsoleLogPanel from './ConsoleLogPanel.vue'
 import ConsoleConfigPanel from './ConsoleConfigPanel.vue'
+import ConsoleTelemetryPanel from './ConsoleTelemetryPanel.vue'
 import useAPI from '../../../composables/useAPI'
 
 /**
@@ -88,6 +90,28 @@ const api = useAPI()
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+
+        <!-- Activity button - Console & Telemetry tab -->
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                variant="toolbar"
+                size="icon"
+                class="sd-field w-6 px-0"
+                :class="{
+                  'bg-sd-selected text-sd-selected-fg hover:bg-sd-selected-hover': api.store.dev.consoleBarTab === 'telemetry',
+                }"
+                @click="api.store.dev.consoleBarTab = 'telemetry'"
+              >
+                <Activity class="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              <p>Console &amp; Telemetry</p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
 
       <!-- Hide button - anchored to bottom -->
@@ -117,6 +141,7 @@ const api = useAPI()
         <ConsoleDatabaseBrowsePanel v-if="api.store.dev.consoleBarTab === 'browse'" />
         <ConsoleLogPanel v-if="api.store.dev.consoleBarTab === 'log'" />
         <ConsoleConfigPanel v-if="api.store.dev.consoleBarTab === 'config'" />
+        <ConsoleTelemetryPanel v-if="api.store.dev.consoleBarTab === 'telemetry'" />
       </div>
     </div>
   </div>

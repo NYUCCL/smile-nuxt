@@ -1,4 +1,5 @@
 <script setup>
+import { markRaw } from 'vue'
 import TrialTypeA from './TrialTypeA.vue'
 import TrialTypeB from './TrialTypeB.vue'
 
@@ -7,9 +8,9 @@ const api = useViewAPI()
 // Create steps with component references in the `type` field
 // This tests that Vue components survive serialization/deserialization
 api.steps.append([
-  { id: 'step-a1', type: TrialTypeA, label: 'First A trial' },
-  { id: 'step-b1', type: TrialTypeB, label: 'First B trial' },
-  { id: 'step-a2', type: TrialTypeA, label: 'Second A trial' },
+  { id: 'step-a1', type: markRaw(TrialTypeA), label: 'First A trial' },
+  { id: 'step-b1', type: markRaw(TrialTypeB), label: 'First B trial' },
+  { id: 'step-a2', type: markRaw(TrialTypeA), label: 'Second A trial' },
 ])
 
 function nextStep() {

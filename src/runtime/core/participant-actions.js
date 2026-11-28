@@ -47,6 +47,10 @@ export function resetLocalState(store, baseURL) {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(store.config.localStorageKey)
     localStorage.removeItem(legacyDataKey(store.config.localStorageKey))
+    localStorage.removeItem(`${store.config.localStorageKey}_console_queue`)
+  }
+  if (typeof sessionStorage !== 'undefined') {
+    sessionStorage.removeItem(`${store.config.localStorageKey}_console_session`)
   }
   if (typeof document !== 'undefined') {
     const prefix = `smile_${store.config.codeName}_`

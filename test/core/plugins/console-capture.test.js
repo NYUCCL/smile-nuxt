@@ -49,6 +49,7 @@ describe('console-capture plugin', () => {
     await nextTick()
     scope?.stop()
     scope = null
+    store.config.captureConsoleLogs = true
     console.log = origLog
     console.warn = origWarn
     console.error = origError
@@ -67,18 +68,26 @@ describe('console-capture plugin', () => {
     expect(console.warn).not.toBe(preWarn)
 
     store.cookieState.lastRoute = 'welcome'
+    await nextTick()
     console.warn('pre-consent warning')
+    // Telemetry buffer updates asynchronously (macrotask), never synchronously during console.*
+    expect(store.browserEphemeral.telemetry.consoleLogs).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe('/api/console-logs')
     const opts = fetchMock.mock.calls[0][1]
     expect(opts.method).toBe('POST')
+    expect(store.browserEphemeral.telemetry.consoleActive).toBe(true)
+    expect(store.browserEphemeral.telemetry.consoleBatchesSent).toBe(1)
+    expect(store.browserEphemeral.telemetry.consoleLogs).toHaveLength(1)
+    expect(store.browserEphemeral.telemetry.consoleLogs[0].route).toBe('welcome')
 
     // Disabling restores the console method
     store.config.captureConsoleLogs = false
     await nextTick()
     expect(console.warn).toBe(preWarn)
+    expect(store.browserEphemeral.telemetry.consoleActive).toBe(false)
   })
 
   it('routes post-consent batches to /api/participants/:id/telemetry and flushes when participantId appears', async () => {
@@ -96,6 +105,11 @@ describe('console-capture plugin', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe('/api/participants/part-123/telemetry')
+
+    // Switching to a new participant rotates the console sessionId and resets seq to 0
+    store.cookieState.participantId = 'part-456'
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.consoleSessionId).not.toBe('existing-sess')
   })
 
   it('sends with keepalive on pagehide and hidden visibilitychange, and retries on online', async () => {

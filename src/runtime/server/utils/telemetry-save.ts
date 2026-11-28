@@ -10,7 +10,7 @@ type DB = ReturnType<typeof useDB>
 export const MAX_CONSOLE_LOG_BODY_BYTES = 150_000
 
 /** Max stored console-log batches per client sessionId (runaway loop guard). */
-export const MAX_LOG_BATCHES_PER_SESSION = 50
+export const MAX_LOG_BATCHES_PER_SESSION = 200
 
 /** Max entries accepted in a single batch. */
 export const MAX_LOG_ENTRIES_PER_BATCH = 200

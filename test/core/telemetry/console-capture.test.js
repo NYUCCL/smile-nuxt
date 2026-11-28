@@ -11,10 +11,10 @@ import {
 
 describe('console-capture helpers', () => {
   it('parses level lists from strings and arrays with safe defaults', () => {
-    expect(parseConsoleLogLevels(undefined)).toEqual(['warn', 'error', 'exception'])
+    expect(parseConsoleLogLevels(undefined)).toEqual(['log', 'warn', 'error', 'exception'])
     expect(parseConsoleLogLevels('log, WARN, bogus, error, warn')).toEqual(['log', 'warn', 'error'])
     expect(parseConsoleLogLevels(['error', 'exception'])).toEqual(['error', 'exception'])
-    expect(parseConsoleLogLevels('bogus')).toEqual(['warn', 'error', 'exception'])
+    expect(parseConsoleLogLevels('bogus')).toEqual(['log', 'warn', 'error', 'exception'])
   })
 
   it('formats primitives, Errors, circular objects, BigInts, and truncates long strings', () => {
@@ -31,17 +31,38 @@ describe('console-capture helpers', () => {
     const weirdStack = new Error('real msg')
     weirdStack.stack = 'at something.js:1:1'
     expect(formatArg(weirdStack)).toContain('Error: real msg')
-    const badJson = {
-      toJSON() {
-        throw new Error('no json')
-      },
-    }
-    expect(formatArg(badJson)).toBe('[object Object]')
     expect(formatArg({ big: 10n })).toBe('{"big":"10n"}')
+    expect(formatArg(function namedFn() {})).toBe('[Function namedFn]')
+    expect(formatArg(() => {})).toBe('[Function anonymous]')
+    expect(formatArg({ __v_isVNode: true, type: { __name: 'MyView' } })).toBe('[VNode <MyView>]')
+    expect(formatArg({ __v_isVNode: true, type: 'div' })).toBe('[VNode <div>]')
+    expect(formatArg({ __v_isVNode: true })).toBe('[VNode <VNode>]')
+    expect(formatArg({ __name: 'TrialA', render: () => null })).toBe('[Component TrialA]')
+    expect(formatArg({ setup: () => null })).toBe('[Component Anonymous]')
+    const el = document.createElement('button')
+    el.id = 'next'
+    expect(formatArg(el)).toBe('[Node <button#next>]')
+    expect(formatArg(document.createTextNode('hi'))).toBe('[Node <#text>]')
+    expect(formatArg(window)).toBe('[Window]')
+    expect(formatArg([1, 'hello', 'z'.repeat(250), [2, [3, [4]]]])).toContain('[Array(1)]')
+    expect(formatArg({ a: { b: { c: { d: 1 } } }, long: 'y'.repeat(250) })).toContain('[Object]')
+    expect(formatArg(Array.from({ length: 25 }, (_, i) => i))).toContain('+5')
+    expect(formatArg(['aaaa', 'bbbb', 'cccc'], 10)).toContain('…')
+    expect(formatArg({ a: 'aaaa', b: 'bbbb', c: 'cccc' }, 10)).toContain('"…":"…"')
+    const wide = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, i]))
+    expect(formatArg(wide)).toContain('+5')
+    const throwingGetter = Object.defineProperty({}, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('nope')
+      },
+    })
+    expect(formatArg(throwingGetter)).toContain('[Unreadable]')
     const cyc = { a: 1 }
     cyc.self = cyc
     expect(formatArg(cyc)).toContain('[Circular]')
     expect(formatConsoleArgs(['a'.repeat(50)], 10)).toBe('aaaaaaaaa…')
+    expect(formatConsoleArgs(['a'.repeat(20), 'b'.repeat(20)], 15)).toBe('aaaaaaaaaaaaaa…')
   })
 })
 
@@ -65,9 +86,11 @@ describe('createConsoleCapture', () => {
 
   it('captures configured levels while still calling original console methods', () => {
     const origLog = vi.fn()
+    const origInfo = vi.fn()
+    const origDebug = vi.fn()
     const origWarn = vi.fn()
     const origError = vi.fn()
-    const fakeConsole = { log: origLog, warn: origWarn, error: origError }
+    const fakeConsole = { log: origLog, info: origInfo, debug: origDebug, warn: origWarn, error: origError }
     const fakeWindow = makeFakeWindow()
 
     const cap = createConsoleCapture({
@@ -78,12 +101,14 @@ describe('createConsoleCapture', () => {
     })
 
     fakeConsole.log('ignored')
+    fakeConsole.info('also ignored')
     fakeConsole.warn('careful', { n: 1 })
     fakeConsole.error('failed')
     fakeWindow.emit('error', { error: new TypeError('bad ref') })
     fakeWindow.emit('unhandledrejection', { reason: 'rejected!' })
 
     expect(origLog).toHaveBeenCalledWith('ignored')
+    expect(origInfo).toHaveBeenCalledWith('also ignored')
     expect(origWarn).toHaveBeenCalledWith('careful', { n: 1 })
     expect(origError).toHaveBeenCalledWith('failed')
 
@@ -99,6 +124,21 @@ describe('createConsoleCapture', () => {
     expect(cap.isAttached).toBe(false)
     expect(fakeConsole.warn).toBe(origWarn)
     expect(fakeConsole.error).toBe(origError)
+
+    // Default levels capture log, info, debug, warn, error, and exceptions
+    const fullCap = createConsoleCapture({ targetConsole: fakeConsole, targetWindow: fakeWindow })
+    fakeConsole.log('plain log')
+    fakeConsole.info('info msg')
+    fakeConsole.debug('debug msg')
+    const full = fullCap.drain()
+    expect(full.map(e => [e.type, e.message])).toEqual([
+      ['log', 'plain log'],
+      ['log', 'info msg'],
+      ['log', 'debug msg'],
+    ])
+    fullCap.detach()
+    expect(fakeConsole.info).toBe(origInfo)
+    expect(fakeConsole.debug).toBe(origDebug)
   })
 
   it('detaches automatically after maxEntries and reports dropped entries per flush', () => {
