@@ -40,7 +40,8 @@ describe('palette matcher', () => {
 
   it('longer prefixes pick the one they name', () => {
     const top = q => matchItems(q, commandsFor('dev'), names)[0]?.item.name
-    expect(top('da')).toBe('dark')
+    expect(top('da')).toBe('dashboard')
+    expect(top('dar')).toBe('dark')
     expect(top('db')).toBe('db')
     expect(top('con')).toBe('config')
     expect(top('cons')).toBe('console')

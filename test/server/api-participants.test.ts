@@ -479,7 +479,7 @@ describe('the participant token (middleware/participant-auth.ts)', () => {
     expect((await server.browser().post('/api/participants', { data: {} })).status).toBe(200)
   })
 
-  it('lets a signed-in developer read any participant', async () => {
+  it('lets a signed-in developer read a participant in scope, and blocks other repos unless SMILE_DASHBOARD_SCOPE=all', async () => {
     vi.stubEnv('SMILE_DEV_PASSWORD', 'letmein')
     vi.stubEnv('SMILE_AUTH_SECRET', BUILTIN_SECRET) // keep signing as before the password was set
     const dev = server.browser()
@@ -488,6 +488,19 @@ describe('the participant token (middleware/participant-auth.ts)', () => {
     const reply = await dev.get(`/api/participants/${id}`)
     expect(reply.status).toBe(200)
     expect(reply.body.data).toEqual({ seed: 1 })
+
+    // Insert a participant under another owner/repo: blocked in default repo scope, allowed in all scope
+    const now = new Date()
+    await server.db.insert(schema.projects).values({
+      id: 'other:study:main:live', owner: 'other', repo: 'study', branch: 'main', mode: 'live', createdAt: now,
+    })
+    await server.db.insert(schema.participants).values({
+      id: 'foreign-1', projectId: 'other:study:main:live', data: { foreign: true }, createdAt: now, updatedAt: now,
+    })
+    expect((await dev.get('/api/participants/foreign-1')).status).toBe(403)
+    vi.stubEnv('SMILE_DASHBOARD_SCOPE', 'all')
+    expect((await dev.get('/api/participants/foreign-1')).status).toBe(200)
+    vi.stubEnv('SMILE_DASHBOARD_SCOPE', '')
   })
 
   it('does not let a presentation session read a participant', async () => {

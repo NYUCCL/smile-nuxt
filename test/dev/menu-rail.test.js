@@ -34,10 +34,11 @@ const tooltips = wrapper => wrapper.findAll('[data-testid="tooltip"]').map(t => 
 describe('SmileDevAppMenu', () => {
   it('lists the participant view, then the modes of a deployed build', () => {
     const { wrapper } = mountRail()
-    expect(tooltips(wrapper).slice(0, 4)).toEqual([
+    expect(tooltips(wrapper).slice(0, 5)).toEqual([
       'Participant view (leaves the dev tools)',
       'Developer mode',
       'Presentation mode',
+      'Data dashboard',
       'Build & deploy settings',
     ])
   })
@@ -120,11 +121,11 @@ describe('SmileDevAppMenu', () => {
 
   // The list of modes is made when menu/devModes.js is first imported, so
   // the flag is set and the modules are imported again
-  it('on the local dev server, Docs is a mode between presentation and the build settings', async () => {
+  it('on the local dev server, Docs is a mode between dashboard and the build settings', async () => {
     setFlags({ dev: true })
     vi.resetModules()
     const { DEV_MODES } = await import('../../src/runtime/components/dev/menu/devModes')
-    expect(DEV_MODES.map(m => m.view)).toEqual(['devmode', 'presentation', 'docs', 'config'])
+    expect(DEV_MODES.map(m => m.view)).toEqual(['devmode', 'presentation', 'dashboard', 'docs', 'config'])
     expect(DEV_MODES.find(m => m.view === 'docs')).toMatchObject({ label: 'Docs', command: 'docs' })
   })
 })

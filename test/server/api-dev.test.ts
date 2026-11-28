@@ -16,7 +16,7 @@ vi.mock('nitropack/runtime', async () => (await import('./handler-helpers')).nit
  */
 
 const ENV = [
-  'SMILE_AUTH_SECRET', 'SMILE_DEV_PASSWORD', 'SMILE_DEV_ACCESS',
+  'SMILE_AUTH_SECRET', 'SMILE_DEV_PASSWORD', 'SMILE_DEV_ACCESS', 'SMILE_DASHBOARD_SCOPE',
   'SMILE_PRESENTATION_PASSWORD', 'SMILE_PRESENTATION_ACCESS', 'SMILE_PUBLIC_PRESENTATION',
 ]
 
@@ -32,6 +32,8 @@ beforeEach(async () => {
     routes: [
       ['get', '/api/noid/participants', 'api/projects/[id]/participants.get.ts'],
       ['get', '/api/noid/participant', 'api/projects/[id]/participants/[participantId].get.ts'],
+      ['get', '/api/noid/private', 'api/projects/[id]/participants/[participantId]/private.get.ts'],
+      ['delete', '/api/noid/delete', 'api/projects/[id]/participants/[participantId].delete.ts'],
     ],
   })
   browser = server.browser()
@@ -303,7 +305,15 @@ describe('the guard on /dev and /presentation (middleware/dev-auth.ts)', () => {
 })
 
 describe('routes for developers (requireDevAuth)', () => {
-  const routes = ['/api/db-info', '/api/projects', '/api/projects/x/participants', '/api/projects/x/participants/y']
+  const routes = [
+    '/api/db-info',
+    '/api/projects',
+    '/api/projects/x/stats',
+    '/api/projects/x/export',
+    '/api/projects/x/participants',
+    '/api/projects/x/participants/y',
+    '/api/projects/x/participants/y/private',
+  ]
 
   it('answer 404 when dev access is not set up, or is "password" with no password', async () => {
     for (const path of routes) expect((await browser.get(path)).status).toBe(404)
@@ -342,6 +352,7 @@ describe('GET /api/db-info', () => {
     expect(reply.body).toEqual({
       type: 'Local SQLite',
       url: server.url,
+      dashboardScope: 'repo',
       project: { id: 'nyuccl:stroop:pilot:live', owner: 'nyuccl', repo: 'stroop', branch: 'pilot', mode: 'live' },
     })
   })
@@ -394,6 +405,10 @@ describe('the project routes (scoped to this owner and repo)', () => {
       mode: 'live',
       createdAt: at(1000).toISOString(),
       recordCount: 2,
+      consentedCount: 0,
+      doneCount: 0,
+      withdrawnCount: 0,
+      errorCount: 0,
       lastUpdated: at(7000).toISOString(),
     })
     expect(byId['nyuccl:stroop:pilot:test']).toMatchObject({ recordCount: 0, lastUpdated: null })
@@ -404,25 +419,195 @@ describe('the project routes (scoped to this owner and repo)', () => {
     expect((await browser.get('/api/projects')).body).toEqual([])
   })
 
-  it('GET /api/projects/:id/participants lists a project\'s participants without their data', async () => {
+  it('GET /api/projects/:id/participants lists a project\'s participants without their data (newest updated first)', async () => {
     const reply = await browser.get(`/api/projects/${enc('nyuccl:stroop:main:live')}/participants`)
     expect(reply.status).toBe(200)
     expect(reply.body).toEqual([
-      { id: 'a', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(6000).toISOString() },
-      { id: 'b', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(7000).toISOString() },
+      {
+        id: 'b', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(7000).toISOString(),
+        rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
+        dataBytes: null, saveCount: 0, oversize: false, lastError: null,
+      },
+      {
+        id: 'a', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(6000).toISOString(),
+        rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
+        dataBytes: null, saveCount: 0, oversize: false, lastError: null,
+      },
     ])
     expect((await browser.get(`/api/projects/${enc('nyuccl:stroop:pilot:test')}/participants`)).body).toEqual([])
   })
 
-  it('GET /api/projects/:id/participants/:participantId returns one record', async () => {
+  it('GET /api/projects/:id/participants/:participantId returns one record with metadata', async () => {
     const reply = await browser.get(`/api/projects/${enc('nyuccl:stroop:main:live')}/participants/a`)
     expect(reply.body).toEqual({
       id: 'a',
       projectId: 'nyuccl:stroop:main:live',
       data: { n: 1 },
+      resume: null,
+      rev: 0,
+      consented: null,
+      done: null,
+      withdrawn: null,
+      recruitmentService: null,
+      startedAt: null,
+      endedAt: null,
+      dataBytes: null,
+      saveCount: 0,
+      oversize: false,
+      lastError: null,
+      hasPrivateData: false,
+      previousParticipantIds: [],
       createdAt: at(5000).toISOString(),
       updatedAt: at(6000).toISOString(),
     })
+  })
+
+  it('SMILE_DASHBOARD_SCOPE=all lists and opens projects across owners and repos', async () => {
+    vi.stubEnv('SMILE_DASHBOARD_SCOPE', 'all')
+    expect((await browser.get('/api/db-info')).body.dashboardScope).toBe('all')
+    const list = await browser.get('/api/projects')
+    expect((list.body as { id: string }[]).map(p => p.id).sort()).toEqual([
+      'elsewhere:stroop:main:live',
+      'nyuccl:other:main:live',
+      'nyuccl:stroop:main:live',
+      'nyuccl:stroop:pilot:test',
+    ])
+    expect((await browser.get(`/api/projects/${enc('nyuccl:other:main:live')}/participants`)).status).toBe(200)
+    expect((await browser.get(`/api/projects/${enc('elsewhere:stroop:main:live')}/participants/d`)).status).toBe(200)
+  })
+
+  it('GET /api/projects/:id/participants/:participantId/private reads private_data under dev auth', async () => {
+    const pid = enc('nyuccl:stroop:main:live')
+    await server.db.insert(schema.privateData).values({
+      id: 'priv-a', participantId: 'a', data: { recruitmentInfo: { prolific_id: 'P123' }, browserFingerprint: { webdriver: false } },
+      createdAt: at(5000), updatedAt: at(6000),
+    })
+    expect((await browser.get(`/api/projects/${pid}/participants/a`)).body.hasPrivateData).toBe(true)
+    const priv = await browser.get(`/api/projects/${pid}/participants/a/private`)
+    expect(priv.status).toBe(200)
+    expect(priv.body.data).toEqual({ recruitmentInfo: { prolific_id: 'P123' }, browserFingerprint: { webdriver: false } })
+    const none = await browser.get(`/api/projects/${pid}/participants/b/private`)
+    expect(none.status).toBe(200)
+    expect(none.body.data).toBeNull()
+    expect((await browser.get(`/api/projects/${pid}/participants/missing/private`)).status).toBe(404)
+    expect((await browser.get(`/api/projects/${enc('nyuccl:other:main:live')}/participants/c/private`)).status).toBe(403)
+  })
+
+  it('DELETE /api/projects/:id/participants/:participantId removes the participant and linked rows', async () => {
+    const pid = enc('nyuccl:stroop:main:live')
+    await server.db.insert(schema.privateData).values({
+      id: 'priv-a', participantId: 'a', data: { secret: 1 }, createdAt: at(5000), updatedAt: at(6000),
+    })
+    const del = await browser.delete(`/api/projects/${pid}/participants/a`)
+    expect(del.status).toBe(200)
+    expect(del.body).toEqual({ success: true, id: 'a' })
+    expect((await browser.get(`/api/projects/${pid}/participants/a`)).status).toBe(404)
+    expect((await server.db.select().from(schema.privateData).all())).toHaveLength(0)
+    expect((await browser.delete(`/api/projects/${pid}/participants/a`)).status).toBe(404)
+    expect((await browser.delete(`/api/projects/${enc('nyuccl:other:main:live')}/participants/c`)).status).toBe(403)
+  })
+
+  it('GET /api/projects/:id/stats aggregates counts, charts, demographics, device, routes and problems', async () => {
+    const pid = 'nyuccl:stroop:main:live'
+    await server.db.delete(schema.participants)
+    await server.db.insert(schema.participants).values([
+      {
+        id: 'p1', projectId: pid, consented: true, done: true, withdrawn: false,
+        recruitmentService: 'prolific', startedAt: 1700000000000, endedAt: 1700000180000,
+        dataBytes: 1200, saveCount: 4, oversize: false, lastError: null,
+        createdAt: at(5000), updatedAt: at(6000),
+        data: {
+          consented: true, done: true, withdrawn: false,
+          conditions: { arm: 'A' },
+          routeOrder: [{ route: 'consent', timeDelta: 4000 }, { route: 'task', timeDelta: 60000 }],
+          pageData_demograph: { visit_0: { data: [{ age: 28, gender: 'Female', fluency: 'Yes', income: '50k', race: 'Asian' }] } },
+          pageData_device: { visit_0: { data: [{ device: 'Desktop', pointer: 'Mouse', ai: 'No' }] } },
+        },
+      },
+      {
+        id: 'p2', projectId: pid, consented: true, done: false, withdrawn: true,
+        recruitmentService: 'web', startedAt: 1700001000000, endedAt: 1700001060000,
+        dataBytes: 800, saveCount: 2, oversize: true, lastError: 'too big',
+        createdAt: at(5500), updatedAt: at(7000),
+        data: {
+          consented: true, done: false, withdrawn: true,
+          conditions: { arm: 'B' },
+          smileWarnings: [{ path: 'x', issue: 'cleaned' }],
+          routeOrder: [{ route: 'consent', timeDelta: 2000 }],
+        },
+      },
+    ])
+    await server.db.insert(schema.privateData).values({
+      id: 'priv-1', participantId: 'p1',
+      data: { browserFingerprint: { os: 'macOS', browser: 'Chrome', webdriver: false } },
+      createdAt: at(5000), updatedAt: at(6000),
+    })
+
+    const res = await browser.get(`/api/projects/${enc(pid)}/stats`)
+    expect(res.status).toBe(200)
+    expect(res.body.summary).toMatchObject({
+      total: 2, consented: 2, done: 1, withdrawn: 1, inProgress: 0,
+      withErrors: 1, oversize: 1, withWarnings: 1, totalBytes: 2000,
+    })
+    expect(res.body.conditions.arm).toEqual([{ label: 'A', value: 1 }, { label: 'B', value: 1 }])
+    expect(res.body.demographics.age).toEqual([{ label: '25–34', value: 1 }])
+    expect(res.body.device.webdriver).toEqual([{ label: 'false', value: 1 }])
+    expect(res.body.routeDurations.map((r: { route: string }) => r.route)).toEqual(['consent', 'task'])
+    expect(res.body.problems).toHaveLength(1)
+    expect(res.body.problems[0]).toMatchObject({ id: 'p2', oversize: true, lastError: 'too big', warningCount: 1 })
+  })
+
+  it('GET /api/projects/:id/export exports smiledata JSON or CSV, deduplicates linked rows, and excludes private_data by default', async () => {
+    const pid = 'nyuccl:stroop:main:live'
+    await server.db.delete(schema.participants)
+    await server.db.insert(schema.participants).values([
+      {
+        id: 'old-row', projectId: pid, consented: true, done: false, withdrawn: false,
+        createdAt: at(5000), updatedAt: at(5500),
+        data: { consented: true, done: false, conditions: { arm: 'A' } },
+      },
+      {
+        id: 'new-row', projectId: pid, consented: true, done: true, withdrawn: false,
+        createdAt: at(5600), updatedAt: at(6000),
+        data: { consented: true, done: true, withdrawn: false, conditions: { arm: 'A' }, previousParticipantIds: ['old-row'], starttime: 1000, endtime: 5000 },
+      },
+      {
+        id: 'incomplete', projectId: pid, consented: true, done: false, withdrawn: false,
+        createdAt: at(5700), updatedAt: at(6100),
+        data: { consented: true, done: false, conditions: { arm: 'B' } },
+      },
+    ])
+    await server.db.insert(schema.privateData).values({
+      id: 'priv-new', participantId: 'new-row', data: { recruitmentInfo: { pid: 'SECRET' } },
+      createdAt: at(5600), updatedAt: at(6000),
+    })
+
+    // Default JSON export: joins linked rows, excludes private_data
+    const def = await browser.get(`/api/projects/${enc(pid)}/export`)
+    expect(def.status).toBe(200)
+    expect(def.headers.get('content-disposition')).toContain('stroop-main-live-all.json')
+    expect((def.body as { id: string }[]).map(r => r.id).sort()).toEqual(['incomplete', 'new-row'])
+    expect(def.text).not.toContain('SECRET')
+
+    // Completed only + includePrivate=1
+    const priv = await browser.get(`/api/projects/${enc(pid)}/export?filter=completed&includePrivate=1`)
+    expect(priv.body).toHaveLength(1)
+    expect(priv.body[0]).toMatchObject({ id: 'new-row', private: { recruitmentInfo: { pid: 'SECRET' } } })
+
+    // joinLinked=0 keeps superseded row
+    const unjoined = await browser.get(`/api/projects/${enc(pid)}/export?joinLinked=0`)
+    expect(unjoined.body).toHaveLength(3)
+
+    // Consented filter
+    const consented = await browser.get(`/api/projects/${enc(pid)}/export?filter=consented`)
+    expect(consented.body).toHaveLength(2)
+
+    // CSV format
+    const csv = await browser.get(`/api/projects/${enc(pid)}/export?filter=completed&format=csv`)
+    expect(csv.headers.get('content-type')).toContain('text/csv')
+    expect(csv.text).toContain('id,consented,done,withdrawn')
+    expect(csv.text).toContain('condition_arm')
+    expect(csv.text).toContain('new-row,true,true,false')
   })
 
   it('both answer 404 for a project that does not exist', async () => {
@@ -444,9 +629,11 @@ describe('the project routes (scoped to this owner and repo)', () => {
     expect((await browser.get(`/api/projects/${enc('nyuccl:stroop:main:live')}/participants/zzz`)).status).toBe(404)
   })
 
-  it('both answer 400 when the route gives no ids', async () => {
+  it('all answer 400 when the route gives no ids', async () => {
     expect((await browser.get('/api/noid/participants')).status).toBe(400)
     expect((await browser.get('/api/noid/participant')).status).toBe(400)
+    expect((await browser.get('/api/noid/private')).status).toBe(400)
+    expect((await browser.delete('/api/noid/delete')).status).toBe(400)
   })
 })
 

@@ -31,9 +31,9 @@ export const GROUPS = ['Modes', 'Navigate', 'Actions', 'Panels', 'Docs', 'Help']
 const BOTH = ['dev', 'participant']
 const DEV = ['dev']
 
-/** Leave config/docs for developer mode, where the experiment shows */
+/** Leave config/docs/dashboard for developer mode, where the experiment shows */
 function showExperiment(api) {
-  if (api.store.dev.mainView === 'config' || api.store.dev.mainView === 'docs') {
+  if (api.store.dev.mainView === 'config' || api.store.dev.mainView === 'docs' || api.store.dev.mainView === 'dashboard') {
     api.store.dev.mainView = 'devmode'
   }
 }

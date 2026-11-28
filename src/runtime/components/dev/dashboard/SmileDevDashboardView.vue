@@ -1,102 +1,81 @@
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
-import { Database, RefreshCw, FolderGit2, Github, ClockArrowDown, Search, User } from 'lucide-vue-next'
+import {
+  Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search, User,
+  PanelLeftClose, PanelLeftOpen, BarChart3, Users, AlertTriangle, Download,
+} from 'lucide-vue-next'
+import DashboardOverview from './DashboardOverview.vue'
+import ParticipantInspector from './ParticipantInspector.vue'
+import DashboardErrors from './DashboardErrors.vue'
+import DashboardExport from './DashboardExport.vue'
+import {
+  formatDate, toMillis, formatDuration, formatBytes, participantStatus, statusLabel, participantDurationMs,
+} from './dashboardFormat.js'
 
 /**
- * @fileoverview Minimal data dashboard for browsing past experiment records
- * from the linked database. Lets a researcher switch between real (live) and
- * testing (dev) data, drill into a project, inspect its participant records,
- * and view a single record's raw data.
- *
- * This is an intentionally minimal first pass — a three-pane browser
- * (projects -> records -> record detail) built on the existing
- * /api/projects endpoints. Search, filtering and richer visualizations
- * can be layered on later.
+ * @fileoverview Data dashboard for browsing, inspecting, debugging, and
+ * exporting participant records from the linked Turso/SQLite database (#45).
  */
 
-/**
- * Active data mode tab.
- * 'live' = real participant data, 'test' = testing/dev data.
- * @type {import('vue').Ref<'live' | 'test'>}
- */
+/** Active data mode tab ('live' = real participant data, 'test' = dev data). */
 const mode = ref('live')
 
-/**
- * All projects for the current owner/repo scope (across branches + modes).
- * @type {import('vue').Ref<Array<object>>}
- */
+/** Project rail visibility. */
+const railOpen = ref(true)
+
+/** Database and scope info from /api/db-info (best effort). */
+const dbInfo = ref(null)
+
+/** All projects in the active dashboard scope. */
 const projects = ref([])
 const projectsLoading = ref(false)
 const projectsError = ref(null)
 
-/**
- * Currently selected project id and its participant records.
- */
+/** Selected project and workspace tab. */
 const selectedProjectId = ref(null)
+const activeWorkspaceTab = ref('overview')
+
+/** Selected project's participants (lightweight rows from indexed columns). */
 const records = ref([])
 const recordsLoading = ref(false)
 const recordsError = ref(null)
 
-/**
- * Currently selected participant record and its full data.
- */
+/** Selected project's aggregated overview stats. */
+const stats = ref(null)
+const statsLoading = ref(false)
+const statsError = ref(null)
+
+/** Selected participant detail. */
 const selectedRecordId = ref(null)
 const recordData = ref(null)
 const recordLoading = ref(false)
 const recordError = ref(null)
+const deletingRecord = ref(false)
 
-/**
- * Projects filtered to the active mode (real vs testing).
- * @type {import('vue').ComputedRef<Array<object>>}
- */
-const visibleProjects = computed(() =>
-  projects.value.filter(p => p.mode === mode.value),
-)
+/** Project list search and grouping. */
+const searchTerm = ref('')
+const viewMode = ref('updated')
 
+/** Participant list filter & sort controls. */
+const recordSearch = ref('')
+const statusFilter = ref('all')
+const sortBy = ref('updated')
+
+const visibleProjects = computed(() => projects.value.filter(p => p.mode === mode.value))
 const realCount = computed(() => projects.value.filter(p => p.mode === 'live').length)
 const testCount = computed(() => projects.value.filter(p => p.mode === 'test').length)
 
-/**
- * Format a timestamp (ISO string or epoch) for display.
- * @param {string | number | null} value
- * @returns {string} A locale-formatted date string, or an em dash if empty.
- */
-function formatDate(value) {
-  if (!value) return '—'
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString()
-}
+const selectedProject = computed(() =>
+  projects.value.find(p => p.id === selectedProjectId.value) ?? null,
+)
 
-/**
- * Free-text search across projects.
- * @type {import('vue').Ref<string>}
- */
-const searchTerm = ref('')
+/** Show owner/repo grouping toggles when DB-wide scope is active or multiple repos exist. */
+const multiRepo = computed(() => {
+  if (dbInfo.value?.dashboardScope === 'all') return true
+  const repos = new Set(projects.value.map(p => `${p.owner || ''}/${p.repo || ''}`))
+  return repos.size > 1
+})
 
-/**
- * How the project list is grouped/sorted.
- * 'user' = group by GitHub owner, 'repo' = group by repo,
- * 'updated' = flat list, newest activity first.
- * @type {import('vue').Ref<'user' | 'repo' | 'updated'>}
- */
-const viewMode = ref('updated')
-
-/**
- * Parse a timestamp to epoch millis (0 if missing/invalid).
- * @param {string | number | null} value
- * @returns {number} Epoch milliseconds.
- */
-function toMillis(value) {
-  if (!value) return 0
-  const t = new Date(value).getTime()
-  return Number.isNaN(t) ? 0 : t
-}
-
-/**
- * Whether a project matches the current search term.
- * @param {object} project
- * @returns {boolean} True when the term is empty or matches a field.
- */
 function matchesSearch(project) {
   const s = searchTerm.value.trim().toLowerCase()
   if (!s) return true
@@ -104,12 +83,6 @@ function matchesSearch(project) {
     .some(v => (v || '').toLowerCase().includes(s))
 }
 
-/**
- * Projects for the active mode, filtered by search and grouped/sorted
- * per the selected view mode. Returns an array of
- * `{ label, projects }` groups (label is null for the flat "updated" view).
- * @type {import('vue').ComputedRef<Array<{ label: string | null, projects: Array<object> }>>}
- */
 const projectGroups = computed(() => {
   const list = visibleProjects.value.filter(matchesSearch)
 
@@ -118,7 +91,7 @@ const projectGroups = computed(() => {
     return [{ label: null, projects: sorted }]
   }
 
-  const key = viewMode.value === 'repo' ? 'repo' : 'owner'
+  const key = viewMode.value === 'branch' ? 'branch' : viewMode.value === 'repo' ? 'repo' : 'owner'
   const groups = {}
   for (const project of list) {
     const label = project[key] || 'Other'
@@ -134,17 +107,46 @@ const projectGroups = computed(() => {
     }))
 })
 
-/**
- * Number of projects visible after the search filter (across all groups).
- * @type {import('vue').ComputedRef<number>}
- */
-const filteredCount = computed(() =>
+const filteredProjectCount = computed(() =>
   projectGroups.value.reduce((n, g) => n + g.projects.length, 0),
 )
 
-/**
- * Fetch all projects for the current scope.
- */
+const filteredRecords = computed(() => {
+  const q = recordSearch.value.trim().toLowerCase()
+  const filtered = records.value.filter((r) => {
+    if (statusFilter.value === 'errors') {
+      if (!r.oversize && !r.lastError) return false
+    }
+    else if (statusFilter.value !== 'all') {
+      if (participantStatus(r) !== statusFilter.value) return false
+    }
+    if (!q) return true
+    return [r.id, r.recruitmentService, r.lastError]
+      .some(v => (v || '').toLowerCase().includes(q))
+  })
+
+  return [...filtered].sort((a, b) => {
+    if (sortBy.value === 'created') return toMillis(b.createdAt) - toMillis(a.createdAt)
+    if (sortBy.value === 'duration') return (participantDurationMs(b) ?? -1) - (participantDurationMs(a) ?? -1)
+    if (sortBy.value === 'size') return (b.dataBytes ?? -1) - (a.dataBytes ?? -1)
+    return toMillis(b.updatedAt || b.createdAt) - toMillis(a.updatedAt || a.createdAt)
+  })
+})
+
+const problemCount = computed(() => {
+  if (stats.value?.problems) return stats.value.problems.length
+  return records.value.filter(r => r.oversize || r.lastError).length
+})
+
+async function loadDbInfo() {
+  try {
+    dbInfo.value = await $fetch('/api/db-info')
+  }
+  catch {
+    // optional metadata banner
+  }
+}
+
 async function loadProjects() {
   projectsLoading.value = true
   projectsError.value = null
@@ -160,33 +162,54 @@ async function loadProjects() {
   }
 }
 
-/**
- * Select a project and load its participant records.
- * @param {string} projectId
- */
+async function loadProjectData(projectId) {
+  recordsLoading.value = true
+  recordsError.value = null
+  statsLoading.value = true
+  statsError.value = null
+
+  const enc = encodeURIComponent(projectId)
+  const [recResult, statResult] = await Promise.allSettled([
+    $fetch(`/api/projects/${enc}/participants`),
+    $fetch(`/api/projects/${enc}/stats`),
+  ])
+
+  if (selectedProjectId.value !== projectId) return
+
+  if (recResult.status === 'fulfilled') {
+    records.value = Array.isArray(recResult.value) ? recResult.value : []
+  }
+  else {
+    const err = recResult.reason
+    recordsError.value = err?.statusMessage || err?.message || 'Failed to load records'
+    records.value = []
+  }
+  recordsLoading.value = false
+
+  if (statResult.status === 'fulfilled') {
+    stats.value = statResult.value
+  }
+  else {
+    const err = statResult.reason
+    statsError.value = err?.statusMessage || err?.message || 'Failed to load statistics'
+    stats.value = null
+  }
+  statsLoading.value = false
+}
+
 async function selectProject(projectId) {
   selectedProjectId.value = projectId
   selectedRecordId.value = null
   recordData.value = null
+  recordError.value = null
   records.value = []
-  recordsLoading.value = true
-  recordsError.value = null
-  try {
-    records.value = await $fetch(`/api/projects/${encodeURIComponent(projectId)}/participants`)
-  }
-  catch (err) {
-    recordsError.value = err?.statusMessage || err?.message || 'Failed to load records'
-  }
-  finally {
-    recordsLoading.value = false
-  }
+  stats.value = null
+  await loadProjectData(projectId)
 }
 
-/**
- * Select a participant record and load its full data.
- * @param {string} participantId
- */
 async function selectRecord(participantId) {
+  if (!selectedProjectId.value) return
+  activeWorkspaceTab.value = 'participants'
   selectedRecordId.value = participantId
   recordData.value = null
   recordLoading.value = true
@@ -195,7 +218,7 @@ async function selectRecord(participantId) {
     const res = await $fetch(
       `/api/projects/${encodeURIComponent(selectedProjectId.value)}/participants/${encodeURIComponent(participantId)}`,
     )
-    recordData.value = res?.data ?? res
+    recordData.value = res ?? null
   }
   catch (err) {
     recordError.value = err?.statusMessage || err?.message || 'Failed to load record'
@@ -205,37 +228,92 @@ async function selectRecord(participantId) {
   }
 }
 
-// Reset downstream selection whenever the real/testing mode changes.
+async function handleDeleteRecord(participantId) {
+  if (!selectedProjectId.value) return
+  deletingRecord.value = true
+  try {
+    await $fetch(
+      `/api/projects/${encodeURIComponent(selectedProjectId.value)}/participants/${encodeURIComponent(participantId)}`,
+      { method: 'DELETE' },
+    )
+    records.value = records.value.filter(r => r.id !== participantId)
+    if (selectedRecordId.value === participantId) {
+      selectedRecordId.value = null
+      recordData.value = null
+    }
+    await Promise.all([loadProjects(), loadProjectData(selectedProjectId.value)])
+  }
+  catch (err) {
+    recordError.value = err?.statusMessage || err?.message || 'Failed to delete participant'
+  }
+  finally {
+    deletingRecord.value = false
+  }
+}
+
+async function refreshAll() {
+  await loadProjects()
+  if (selectedProjectId.value) {
+    await loadProjectData(selectedProjectId.value)
+  }
+}
+
 watch(mode, () => {
   selectedProjectId.value = null
   selectedRecordId.value = null
   records.value = []
+  stats.value = null
   recordData.value = null
 })
 
-const prettyRecord = computed(() =>
-  recordData.value == null ? '' : JSON.stringify(recordData.value, null, 2),
-)
-
-onMounted(loadProjects)
+onMounted(() => {
+  loadProjects()
+  loadDbInfo()
+})
 </script>
 
 <template>
-  <div class="dashboard bg-background text-foreground">
-    <!-- Header -->
+  <div class="dashboard sd-root">
+    <!-- Top bar -->
     <div class="dash-header">
-      <div class="flex items-center gap-2">
-        <Database class="size-4 text-muted-foreground" />
-        <h1 class="text-sm font-semibold">
+      <div class="dash-header-left">
+        <button
+          type="button"
+          class="icon-btn"
+          :title="railOpen ? 'Hide projects' : 'Show projects'"
+          @click="railOpen = !railOpen"
+        >
+          <PanelLeftClose
+            v-if="railOpen"
+            class="size-4"
+          />
+          <PanelLeftOpen
+            v-else
+            class="size-4"
+          />
+        </button>
+        <Database class="size-4 text-sd-text-muted" />
+        <h1 class="dash-title">
           Data Dashboard
         </h1>
+        <span
+          v-if="dbInfo?.type"
+          class="db-pill"
+          :title="dbInfo.url"
+        >{{ dbInfo.type }}</span>
+        <span
+          v-if="dbInfo?.dashboardScope === 'all'"
+          class="db-pill is-scope"
+          title="SMILE_DASHBOARD_SCOPE=all (showing every project in the database)"
+        >All repos</span>
       </div>
 
       <button
+        type="button"
         class="icon-btn"
         title="Refresh"
         :disabled="projectsLoading"
-        @click="loadProjects"
+        @click="refreshAll"
       >
         <RefreshCw
           class="size-4"
@@ -244,16 +322,18 @@ onMounted(loadProjects)
       </button>
     </div>
 
-    <!-- Three-pane browser -->
+    <!-- Body -->
     <div class="dash-body">
-      <!-- Projects pane -->
-      <div class="pane projects-pane">
-        <!-- Real / testing toggle (top of the panel) -->
+      <!-- Projects rail -->
+      <aside
+        v-if="railOpen"
+        class="pane projects-pane"
+      >
         <Tabs
           v-model="mode"
           class="w-full gap-0"
         >
-          <TabsList class="w-full grid grid-cols-2 h-auto p-0 rounded-none border-b bg-muted">
+          <TabsList class="w-full grid grid-cols-2 h-auto p-0 rounded-none border-b bg-sd-chrome">
             <TabsTrigger
               value="live"
               class="rounded-none border-0 py-2"
@@ -269,7 +349,6 @@ onMounted(loadProjects)
           </TabsList>
         </Tabs>
 
-        <!-- Search + grouping controls -->
         <div class="controls">
           <ToggleGroup
             v-model="viewMode"
@@ -279,23 +358,32 @@ onMounted(loadProjects)
             class="shrink-0"
           >
             <ToggleGroupItem
+              v-if="multiRepo"
               value="user"
               title="Group by GitHub user"
-              class="size-8 p-0"
+              class="size-7 p-0"
             >
               <Github class="size-3.5" />
             </ToggleGroupItem>
             <ToggleGroupItem
+              v-if="multiRepo"
               value="repo"
               title="Group by repo"
-              class="size-8 p-0"
+              class="size-7 p-0"
             >
               <FolderGit2 class="size-3.5" />
             </ToggleGroupItem>
             <ToggleGroupItem
+              value="branch"
+              title="Group by branch"
+              class="size-7 p-0"
+            >
+              <GitBranch class="size-3.5" />
+            </ToggleGroupItem>
+            <ToggleGroupItem
               value="updated"
               title="Sort by last updated"
-              class="size-8 p-0"
+              class="size-7 p-0"
             >
               <ClockArrowDown class="size-3.5" />
             </ToggleGroupItem>
@@ -306,7 +394,7 @@ onMounted(loadProjects)
             <Input
               v-model="searchTerm"
               placeholder="Search projects…"
-              class="h-8 pl-7 text-xs"
+              class="sd-field h-7 pl-7 text-xs"
             />
           </div>
         </div>
@@ -314,7 +402,7 @@ onMounted(loadProjects)
         <div class="pane-scroll">
           <p
             v-if="projectsError"
-            class="empty text-destructive"
+            class="empty is-error"
           >
             {{ projectsError }}
           </p>
@@ -331,7 +419,7 @@ onMounted(loadProjects)
             No {{ mode === 'live' ? 'real' : 'testing' }} data yet.
           </p>
           <p
-            v-else-if="filteredCount === 0"
+            v-else-if="filteredProjectCount === 0"
             class="empty"
           >
             No projects match “{{ searchTerm }}”.
@@ -351,12 +439,18 @@ onMounted(loadProjects)
               <button
                 v-for="project in group.projects"
                 :key="project.id"
+                type="button"
                 class="project-card"
                 :class="{ selected: project.id === selectedProjectId }"
                 @click="selectProject(project.id)"
               >
                 <span class="project-name truncate">{{ project.repo }}</span>
                 <span class="branch-badge">{{ project.branch }}</span>
+                <span
+                  v-if="project.errorCount > 0"
+                  class="error-dot"
+                  :title="`${project.errorCount} save issues`"
+                />
                 <span
                   class="record-count"
                   :title="`${project.recordCount} records`"
@@ -365,89 +459,248 @@ onMounted(loadProjects)
             </div>
           </template>
         </div>
-      </div>
+      </aside>
 
-      <!-- Records pane -->
-      <div class="pane records-pane">
-        <div class="pane-title">
-          Records
-          <span
-            v-if="selectedProjectId && !recordsLoading"
-            class="text-muted-foreground font-normal"
-          >({{ records.length }})</span>
+      <!-- Project workspace -->
+      <main class="workspace">
+        <div
+          v-if="!selectedProjectId"
+          class="workspace-empty"
+        >
+          <p class="empty">
+            Select a project from the list to view statistics, participant records, errors, and exports.
+          </p>
         </div>
-        <div class="pane-scroll">
-          <p
-            v-if="!selectedProjectId"
-            class="empty"
-          >
-            Select a project.
-          </p>
-          <p
-            v-else-if="recordsError"
-            class="empty text-destructive"
-          >
-            {{ recordsError }}
-          </p>
-          <p
-            v-else-if="recordsLoading"
-            class="empty"
-          >
-            Loading…
-          </p>
-          <p
-            v-else-if="records.length === 0"
-            class="empty"
-          >
-            No records in this project.
-          </p>
-          <button
-            v-for="record in records"
-            v-else
-            :key="record.id"
-            class="list-item"
-            :class="{ selected: record.id === selectedRecordId }"
-            @click="selectRecord(record.id)"
-          >
-            <User class="size-4 shrink-0 text-muted-foreground" />
-            <span class="flex-1 truncate">
-              <span class="block font-mono text-xs truncate">{{ record.id }}</span>
-              <span class="block text-xs text-muted-foreground">{{ formatDate(record.createdAt) }}</span>
-            </span>
-          </button>
-        </div>
-      </div>
 
-      <!-- Record detail pane -->
-      <div class="pane detail-pane">
-        <div class="pane-title">
-          Record
-        </div>
-        <div class="pane-scroll">
-          <p
-            v-if="!selectedRecordId"
-            class="empty"
-          >
-            Select a record.
-          </p>
-          <p
-            v-else-if="recordError"
-            class="empty text-destructive"
-          >
-            {{ recordError }}
-          </p>
-          <p
-            v-else-if="recordLoading"
-            class="empty"
-          >
-            Loading…
-          </p>
-          <pre
-            v-else
-            class="json-view"
-          >{{ prettyRecord }}</pre>
-        </div>
-      </div>
+        <template v-else>
+          <!-- Project subheader + workspace tabs -->
+          <div class="ws-header">
+            <div class="ws-project-meta">
+              <span class="ws-owner">{{ selectedProject?.owner }}</span>
+              <span class="ws-slash">/</span>
+              <span class="ws-repo">{{ selectedProject?.repo }}</span>
+              <span class="branch-badge">{{ selectedProject?.branch }}</span>
+              <span
+                class="mode-badge"
+                :class="selectedProject?.mode === 'live' ? 'is-live' : 'is-test'"
+              >{{ selectedProject?.mode === 'live' ? 'Real' : 'Testing' }}</span>
+            </div>
+
+            <div class="sd-tabs ws-tabs">
+              <button
+                type="button"
+                class="sd-tab"
+                :data-state="activeWorkspaceTab === 'overview' ? 'active' : 'inactive'"
+                @click="activeWorkspaceTab = 'overview'"
+              >
+                <BarChart3 />
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                class="sd-tab"
+                :data-state="activeWorkspaceTab === 'participants' ? 'active' : 'inactive'"
+                @click="activeWorkspaceTab = 'participants'"
+              >
+                <Users />
+                <span>Participants ({{ records.length }})</span>
+              </button>
+              <button
+                type="button"
+                class="sd-tab"
+                :data-state="activeWorkspaceTab === 'errors' ? 'active' : 'inactive'"
+                @click="activeWorkspaceTab = 'errors'"
+              >
+                <AlertTriangle />
+                <span>Errors</span>
+                <span
+                  v-if="problemCount > 0"
+                  class="err-pill"
+                >{{ problemCount }}</span>
+              </button>
+              <button
+                type="button"
+                class="sd-tab"
+                :data-state="activeWorkspaceTab === 'export' ? 'active' : 'inactive'"
+                @click="activeWorkspaceTab = 'export'"
+              >
+                <Download />
+                <span>Export</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active workspace tab body -->
+          <div class="ws-body">
+            <!-- Overview -->
+            <DashboardOverview
+              v-if="activeWorkspaceTab === 'overview'"
+              :stats="stats"
+              :loading="statsLoading"
+              :error="statsError"
+              @open-errors="activeWorkspaceTab = 'errors'"
+            />
+
+            <!-- Participants split pane -->
+            <div
+              v-else-if="activeWorkspaceTab === 'participants'"
+              class="participants-split"
+            >
+              <div class="pane records-pane">
+                <div class="pane-title">
+                  Records
+                  <span
+                    v-if="!recordsLoading"
+                    class="pane-count"
+                  >({{ filteredRecords.length }}{{ filteredRecords.length !== records.length ? ` / ${records.length}` : '' }})</span>
+                </div>
+
+                <!-- Record search & filters -->
+                <div class="rec-filters">
+                  <div class="search-wrap">
+                    <Search class="search-icon size-3.5" />
+                    <Input
+                      v-model="recordSearch"
+                      placeholder="Filter ID or service…"
+                      class="sd-field h-7 pl-7 text-xs"
+                    />
+                  </div>
+                  <div class="rec-filter-row">
+                    <select
+                      v-model="statusFilter"
+                      aria-label="Filter by status"
+                      class="sd-select-native"
+                    >
+                      <option value="all">
+                        All statuses
+                      </option>
+                      <option value="done">
+                        Completed
+                      </option>
+                      <option value="in_progress">
+                        In progress
+                      </option>
+                      <option value="withdrawn">
+                        Withdrawn
+                      </option>
+                      <option value="not_consented">
+                        No consent
+                      </option>
+                      <option value="errors">
+                        Save issues
+                      </option>
+                    </select>
+                    <select
+                      v-model="sortBy"
+                      aria-label="Sort participants"
+                      class="sd-select-native"
+                    >
+                      <option value="updated">
+                        Updated
+                      </option>
+                      <option value="created">
+                        Created
+                      </option>
+                      <option value="duration">
+                        Duration
+                      </option>
+                      <option value="size">
+                        Size
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="pane-scroll">
+                  <p
+                    v-if="recordsError"
+                    class="empty is-error"
+                  >
+                    {{ recordsError }}
+                  </p>
+                  <p
+                    v-else-if="recordsLoading"
+                    class="empty"
+                  >
+                    Loading…
+                  </p>
+                  <p
+                    v-else-if="records.length === 0"
+                    class="empty"
+                  >
+                    No records in this project.
+                  </p>
+                  <p
+                    v-else-if="filteredRecords.length === 0"
+                    class="empty"
+                  >
+                    No records match the current filter.
+                  </p>
+                  <button
+                    v-for="record in filteredRecords"
+                    v-else
+                    :key="record.id"
+                    type="button"
+                    class="list-item"
+                    :class="{ selected: record.id === selectedRecordId }"
+                    @click="selectRecord(record.id)"
+                  >
+                    <User class="size-3.5 shrink-0 text-sd-text-muted" />
+                    <span class="rec-item-body">
+                      <span class="rec-item-top">
+                        <span class="rec-id sd-mono truncate">{{ record.id }}</span>
+                        <span
+                          class="rec-status-dot"
+                          :class="`is-${participantStatus(record)}`"
+                          :title="statusLabel(participantStatus(record))"
+                        />
+                        <span
+                          v-if="record.oversize || record.lastError"
+                          class="error-dot"
+                          :title="record.lastError || 'Oversize record'"
+                        />
+                      </span>
+                      <span class="rec-item-meta">
+                        <span>{{ formatDate(record.updatedAt || record.createdAt) }}</span>
+                        <span v-if="record.recruitmentService">· {{ record.recruitmentService }}</span>
+                        <span v-if="participantDurationMs(record) !== null">· {{ formatDuration(participantDurationMs(record)) }}</span>
+                        <span v-if="record.dataBytes != null">· {{ formatBytes(record.dataBytes) }}</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="pane detail-pane">
+                <ParticipantInspector
+                  :project-id="selectedProjectId"
+                  :record="recordData"
+                  :loading="recordLoading"
+                  :error="recordError"
+                  :deleting="deletingRecord"
+                  @select-participant="selectRecord"
+                  @delete="handleDeleteRecord"
+                />
+              </div>
+            </div>
+
+            <!-- Errors & Logs -->
+            <DashboardErrors
+              v-else-if="activeWorkspaceTab === 'errors'"
+              :problems="stats?.problems ?? []"
+              :loading="statsLoading"
+              @select-participant="selectRecord"
+            />
+
+            <!-- Export -->
+            <DashboardExport
+              v-else
+              :project-id="selectedProjectId"
+              :records="records"
+            />
+          </div>
+        </template>
+      </main>
     </div>
   </div>
 </template>
@@ -459,6 +712,8 @@ onMounted(loadProjects)
   height: 100%;
   width: 100%;
   overflow: hidden;
+  background: var(--sd-bg);
+  color: var(--sd-text);
 }
 
 .dash-header {
@@ -468,14 +723,43 @@ onMounted(loadProjects)
   height: 36px;
   padding: 0 0.75rem;
   box-sizing: border-box;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-chrome);
   flex: 0 0 auto;
+}
+
+.dash-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.dash-title {
+  font-size: var(--sd-font-md);
+  font-weight: 600;
+  margin: 0;
+  color: var(--sd-text);
+}
+
+.db-pill {
+  font-size: 10px;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+  color: var(--sd-text-muted);
+}
+
+.db-pill.is-scope {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+  border-color: transparent;
 }
 
 .tab-count {
   font-size: 0.7rem;
-  background: var(--muted);
-  color: var(--muted-foreground);
+  background: var(--sd-panel-2);
+  color: var(--sd-text-muted);
   border-radius: 999px;
   padding: 0 0.4rem;
   margin-left: 0.35rem;
@@ -486,14 +770,14 @@ onMounted(loadProjects)
   align-items: center;
   justify-content: center;
   padding: 0.3rem;
-  border-radius: 0.375rem;
-  color: var(--muted-foreground);
+  border-radius: var(--sd-radius);
+  color: var(--sd-text-muted);
   cursor: pointer;
 }
 
 .icon-btn:hover {
-  background: var(--muted);
-  color: var(--foreground);
+  background: var(--sd-hover);
+  color: var(--sd-text);
 }
 
 .icon-btn:disabled {
@@ -512,15 +796,101 @@ onMounted(loadProjects)
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--sd-line);
 }
 
 .projects-pane {
-  flex: 0 0 270px;
+  flex: 0 0 264px;
+  background: var(--sd-bg);
+}
+
+.workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.ws-header {
+  flex: 0 0 auto;
+  background: var(--sd-chrome);
+}
+
+.ws-project-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-bottom: 1px solid var(--sd-line);
+  font-size: var(--sd-font-sm);
+}
+
+.ws-owner {
+  color: var(--sd-text-muted);
+}
+
+.ws-slash {
+  color: var(--sd-text-muted);
+}
+
+.ws-repo {
+  font-weight: 600;
+  color: var(--sd-text);
+}
+
+.mode-badge {
+  font-size: 10px;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.mode-badge.is-live {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+.mode-badge.is-test {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.ws-tabs {
+  padding: 0 0.5rem;
+}
+
+.err-pill {
+  font-size: 10px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.participants-split {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .records-pane {
-  flex: 0 0 280px;
+  flex: 0 0 296px;
 }
 
 .detail-pane {
@@ -532,12 +902,17 @@ onMounted(loadProjects)
 .pane-title {
   flex: 0 0 auto;
   padding: 0.45rem 0.75rem;
-  font-size: 0.72rem;
+  font-size: var(--sd-font-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--muted-foreground);
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
+  color: var(--sd-text-muted);
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-chrome);
+}
+
+.pane-count {
+  font-weight: 400;
+  margin-left: 0.25rem;
 }
 
 .pane-scroll {
@@ -549,18 +924,48 @@ onMounted(loadProjects)
 
 .empty {
   padding: 0.75rem;
-  font-size: 0.8rem;
-  color: var(--muted-foreground);
+  font-size: var(--sd-font-sm);
+  color: var(--sd-text-muted);
 }
 
-/* Search + grouping controls */
+.empty.is-error {
+  color: var(--sd-error);
+}
+
 .controls {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  border-bottom: 1px solid var(--border);
+  gap: 0.4rem;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--sd-line);
+}
+
+.rec-filters {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-panel);
+}
+
+.rec-filter-row {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.sd-select-native {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  font-size: var(--sd-font-xs);
+  padding: 0 0.35rem;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+  color: var(--sd-text);
 }
 
 .search-wrap {
@@ -574,47 +979,46 @@ onMounted(loadProjects)
   left: 0.5rem;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--muted-foreground);
+  color: var(--sd-text-muted);
   pointer-events: none;
 }
 
-/* Project group "card" + rows */
 .project-group {
-  background: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  background: var(--sd-panel);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
   padding: 0.25rem;
   margin: 0.25rem;
 }
 
 .group-label {
-  padding: 0.3rem 0.4rem 0.2rem;
-  font-size: 0.65rem;
+  padding: 0.25rem 0.4rem 0.15rem;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--muted-foreground);
+  color: var(--sd-text-muted);
 }
 
 .project-card {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   width: 100%;
   text-align: left;
-  padding: 0.4rem 0.5rem;
-  border-radius: 0.375rem;
-  font-size: 0.82rem;
+  padding: 0.38rem 0.45rem;
+  border-radius: var(--sd-radius);
+  font-size: var(--sd-font-sm);
   cursor: pointer;
-  color: var(--foreground);
+  color: var(--sd-text);
 }
 
 .project-card:hover {
-  background: var(--background);
+  background: var(--sd-hover);
 }
 
 .project-card.selected {
-  background: var(--background);
-  outline: 1px solid var(--border);
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
 }
 
 .project-name {
@@ -625,58 +1029,101 @@ onMounted(loadProjects)
 
 .branch-badge {
   flex: 0 0 auto;
-  max-width: 40%;
+  max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.68rem;
-  font-family: var(--font-mono, monospace);
-  background: var(--background);
-  color: var(--muted-foreground);
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
+  font-size: 10.5px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  background: var(--sd-bg);
+  color: var(--sd-text-muted);
+  border: 1px solid var(--sd-line);
+  border-radius: 4px;
   padding: 0.05rem 0.35rem;
 }
 
 .record-count {
   flex: 0 0 auto;
-  font-size: 0.72rem;
+  font-size: var(--sd-font-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground);
-  min-width: 1.5rem;
+  color: var(--sd-text-muted);
+  min-width: 1.4rem;
   text-align: right;
+}
+
+.error-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sd-error);
+  flex: 0 0 auto;
 }
 
 .list-item {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  align-items: flex-start;
+  gap: 0.45rem;
   width: 100%;
   text-align: left;
-  padding: 0.4rem 0.5rem;
-  border-radius: 0.375rem;
-  font-size: 0.85rem;
+  padding: 0.42rem 0.5rem;
+  border-radius: var(--sd-radius);
   cursor: pointer;
-  color: var(--foreground);
+  color: var(--sd-text);
 }
 
 .list-item:hover {
-  background: var(--muted);
+  background: var(--sd-hover);
 }
 
 .list-item.selected {
-  background: var(--accent, var(--muted));
-  outline: 1px solid var(--border);
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
 }
 
-.json-view {
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.75rem;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--foreground);
+.rec-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.rec-item-top {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.rec-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.rec-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--sd-panel-2);
+  flex: 0 0 auto;
+}
+
+.rec-status-dot.is-done {
+  background: var(--sd-ok);
+}
+
+.rec-status-dot.is-in_progress {
+  background: var(--sd-info);
+}
+
+.rec-status-dot.is-withdrawn {
+  background: var(--sd-warn);
+}
+
+.rec-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  font-size: 10.5px;
+  color: var(--sd-text-muted);
 }
 </style>

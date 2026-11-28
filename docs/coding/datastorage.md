@@ -357,11 +357,24 @@ big their data is.
 
 ## Downloading your data
 
-::: info Coming with the data dashboard
-A built-in way to browse and download data is planned as part of the dev tools'
-data dashboard ([#45](https://github.com/NYUCCL/smile-nuxt/issues/45)). Until
-then, read the database directly as shown below.
-:::
+You can browse and download data directly from the **Data Dashboard** in dev mode
+(the database icon in the left rail of `/dev/`, or `:dashboard` in the command palette):
+
+- **Overview:** counts of total, consented, completed, withdrawn, and error records, plus
+  compact histograms for timing, completion duration, conditions, demographics, devices,
+  and per-route durations.
+- **Participants:** filterable participant list and inspector showing route order, trial
+  tables (`pageData_*`), save diagnostics, linked rows (`previousParticipantIds`), and
+  on-demand `private_data`.
+- **Export:** download all, completed, or consented records as `smiledata`-compatible JSON
+  (`[{ id, ...data }]`) or flat CSV. `private_data` is excluded by default and requires an
+  explicit opt-in checkbox.
+
+By default, the dashboard shows only projects belonging to the current repository's
+`owner` and `repo` (across branches and `live`/`test` modes). Set `SMILE_DASHBOARD_SCOPE=all`
+on the server to view every project in a shared database.
+
+You can also read or dump the database directly with `sqlite3` or the Turso CLI:
 
 The [analysis library](/analysis) reads a JSON file holding a list of
 participants' `data` objects, each with its `id`. The `sqlite3` command (built

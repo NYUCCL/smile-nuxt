@@ -76,6 +76,12 @@ export const SETTINGS = [
     description: 'The password for /dev when its access is password. Plaintext or a bcrypt hash.',
   },
   {
+    key: 'SMILE_DASHBOARD_SCOPE', group: 'access', type: 'enum', values: ['repo', 'all'],
+    default: 'repo', phase: 'runtime', change: 'runtime',
+    description: 'Which projects the data dashboard can read. repo: only this owner and repository (across branches and live/test modes). '
+      + 'all: every project in the linked database.',
+  },
+  {
     key: 'SMILE_PRESENTATION_ACCESS', group: 'access', type: 'enum', values: ['disabled', 'password', 'open'],
     default: 'disabled, or password if SMILE_PRESENTATION_PASSWORD is set', phase: 'runtime', change: 'runtime',
     description: 'Who can open /presentation on a deployed site: a participant-like walkthrough for showing the study. '

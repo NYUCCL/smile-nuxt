@@ -1,41 +1,16 @@
-import { eq } from 'drizzle-orm'
-import { defineEventHandler, createError, getRouterParam } from 'h3'
-import { useDB } from '../../../utils/db'
-import { participants, projects } from '../../../database/schema'
-import { requireDevAuth } from '../../../utils/dev-auth'
-import { getCurrentProjectScope } from '../../../utils/project'
+import { desc, eq } from 'drizzle-orm'
+import { defineEventHandler, getRouterParam } from 'h3'
+import { participants } from '../../../database/schema'
+import { requireProjectAccess } from '../../../utils/project'
 
 /**
  * GET /api/projects/:id/participants
- * List participants for a specific project.
- * The project must belong to the current owner/repo scope.
- * Requires dev auth.
+ * List participants for a specific project using indexed status and diagnostic
+ * columns (without reading full JSON data blobs). Requires dev auth and scope.
  */
 export default defineEventHandler(async (event) => {
-  await requireDevAuth(event)
-
   const projectId = getRouterParam(event, 'id', { decode: true })
-  if (!projectId) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing project id' })
-  }
-
-  const db = useDB()
-  const scope = getCurrentProjectScope()
-
-  // Verify the project exists and belongs to the current owner/repo
-  const project = await db
-    .select()
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .get()
-
-  if (!project) {
-    throw createError({ statusCode: 404, statusMessage: 'Project not found' })
-  }
-
-  if (project.owner !== scope.owner || project.repo !== scope.repo) {
-    throw createError({ statusCode: 403, statusMessage: 'Forbidden: project belongs to a different owner/repo' })
-  }
+  const { db } = await requireProjectAccess(event, projectId)
 
   const rows = await db
     .select({
@@ -43,9 +18,21 @@ export default defineEventHandler(async (event) => {
       projectId: participants.projectId,
       createdAt: participants.createdAt,
       updatedAt: participants.updatedAt,
+      rev: participants.rev,
+      consented: participants.consented,
+      done: participants.done,
+      withdrawn: participants.withdrawn,
+      recruitmentService: participants.recruitmentService,
+      startedAt: participants.startedAt,
+      endedAt: participants.endedAt,
+      dataBytes: participants.dataBytes,
+      saveCount: participants.saveCount,
+      oversize: participants.oversize,
+      lastError: participants.lastError,
     })
     .from(participants)
-    .where(eq(participants.projectId, projectId))
+    .where(eq(participants.projectId, projectId!))
+    .orderBy(desc(participants.updatedAt))
     .all()
 
   return rows

@@ -6,12 +6,11 @@ description: "How to get your data out of the database and analyze it in Python 
 
 ## Downloading data
 
-::: info Coming with the data dashboard
-A built-in way to download data is planned as part of the dev tools' data
-dashboard ([#45](https://github.com/NYUCCL/smile-nuxt/issues/45)). Until then,
-export it from the database with `sqlite3`, as described in
+Open the **Data Dashboard** in dev mode (the database icon in `/dev/`) and select the
+**Export** tab to download a `smiledata`-compatible JSON file directly (for all, completed,
+or consented participants; `private_data` is excluded by default). You can also export
+directly from the database with `sqlite3` or the Turso CLI as described in
 [Downloading your data](/coding/datastorage#downloading-your-data).
-:::
 
 That gives you a JSON file in `analysis/data/`. It holds a list with one entry
 per participant: their `data` object (everything recorded during the

@@ -1,6 +1,6 @@
 import { defineEventHandler } from 'h3'
 import { requireDevAuth } from '../utils/dev-auth'
-import { getCurrentProjectInfo, buildProjectId } from '../utils/project'
+import { getCurrentProjectInfo, buildProjectId, getDashboardScope } from '../utils/project'
 
 export default defineEventHandler(async (event) => {
   await requireDevAuth(event)
@@ -14,6 +14,7 @@ export default defineEventHandler(async (event) => {
   return {
     type: isTurso ? 'Turso' : isLocal ? 'Local SQLite' : 'LibSQL',
     url: isTurso ? url.replace(/\/\/.*@/, '//***@') : url,
+    dashboardScope: getDashboardScope(),
     project: {
       id: buildProjectId(info.owner, info.repo, info.branch, info.mode),
       ...info,

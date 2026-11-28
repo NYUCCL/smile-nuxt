@@ -1,18 +1,15 @@
 import { eq, and } from 'drizzle-orm'
 import { defineEventHandler, createError, getRouterParam } from 'h3'
-import { useDB } from '../../../../utils/db'
-import { participants, projects } from '../../../../database/schema'
-import { requireDevAuth } from '../../../../utils/dev-auth'
-import { getCurrentProjectScope } from '../../../../utils/project'
+import { participants, privateData } from '../../../../database/schema'
+import { requireProjectAccess } from '../../../../utils/project'
+import { isJsonObject } from '../../../../utils/participant-save'
 
 /**
  * GET /api/projects/:id/participants/:participantId
- * Get a specific participant's data through the project scope.
- * Requires dev auth. Project must belong to the current owner/repo.
+ * Get a specific participant's full record, resume state, diagnostic columns,
+ * and linked-row metadata. Requires dev auth and project scope.
  */
 export default defineEventHandler(async (event) => {
-  await requireDevAuth(event)
-
   const projectId = getRouterParam(event, 'id', { decode: true })
   const participantId = getRouterParam(event, 'participantId', { decode: true })
 
@@ -20,25 +17,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Missing project id or participant id' })
   }
 
-  const db = useDB()
-  const scope = getCurrentProjectScope()
+  const { db } = await requireProjectAccess(event, projectId)
 
-  // Verify project belongs to current owner/repo
-  const project = await db
-    .select()
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .get()
-
-  if (!project) {
-    throw createError({ statusCode: 404, statusMessage: 'Project not found' })
-  }
-
-  if (project.owner !== scope.owner || project.repo !== scope.repo) {
-    throw createError({ statusCode: 403, statusMessage: 'Forbidden: project belongs to a different owner/repo' })
-  }
-
-  // Get participant, verifying it belongs to this project
   const participant = await db
     .select()
     .from(participants)
@@ -49,10 +29,35 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Participant not found in this project' })
   }
 
+  const priv = await db
+    .select({ id: privateData.id })
+    .from(privateData)
+    .where(eq(privateData.participantId, participantId))
+    .get()
+
+  const dataObj = isJsonObject(participant.data) ? participant.data : {}
+  const previousParticipantIds = Array.isArray(dataObj.previousParticipantIds)
+    ? dataObj.previousParticipantIds.filter((v): v is string => typeof v === 'string')
+    : []
+
   return {
     id: participant.id,
     projectId: participant.projectId,
     data: participant.data,
+    resume: participant.resume ?? null,
+    rev: participant.rev,
+    consented: participant.consented,
+    done: participant.done,
+    withdrawn: participant.withdrawn,
+    recruitmentService: participant.recruitmentService,
+    startedAt: participant.startedAt,
+    endedAt: participant.endedAt,
+    dataBytes: participant.dataBytes,
+    saveCount: participant.saveCount,
+    oversize: participant.oversize,
+    lastError: participant.lastError,
+    hasPrivateData: !!priv,
+    previousParticipantIds,
     createdAt: participant.createdAt,
     updatedAt: participant.updatedAt,
   }

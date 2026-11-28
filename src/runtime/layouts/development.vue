@@ -10,8 +10,7 @@ import DevSideBar from '#smile-dev/sidebar/SmileDevSideBar.vue'
 import ResponsiveDeviceContainer from '#smile-dev/ResponsiveDeviceContainer.vue'
 import SmileDevPresentationView from '#smile-dev/SmileDevPresentationView.vue'
 import BuildConfigView from '#smile-dev/buildconfig/BuildConfigView.vue'
-// Dashboard is hidden until the feature is complete
-// import SmileDevDashboardView from '#smile-dev/dashboard/SmileDevDashboardView.vue'
+import SmileDevDashboardView from '#smile-dev/dashboard/SmileDevDashboardView.vue'
 import useAPI from '../composables/useAPI'
 import useWindowSizer from '#smile-composables/useWindowSizer'
 import { applyDevPalette } from '#smile-composables/useDevPalette'
@@ -93,11 +92,10 @@ applyDevPalette()
             <BuildConfigView />
           </DevScope>
 
-          <!-- Dashboard Mode - browse past data from the linked database (hidden until the feature is complete)
-          <SmileDevDashboardView
-            v-else-if="api.store.dev.mainView === 'dashboard'"
-          />
-          -->
+          <!-- Dashboard Mode - browse, debug, and export data from the linked database -->
+          <DevScope v-else-if="api.store.dev.mainView === 'dashboard'">
+            <SmileDevDashboardView />
+          </DevScope>
 
           <!-- Docs Mode - the docs for the installed version -->
           <SmileDevDocsView

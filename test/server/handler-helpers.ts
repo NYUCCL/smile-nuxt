@@ -75,7 +75,7 @@ export async function startServer(options: {
   /** false: leave the database unmigrated until the first API request (default: migrate at start, as the Nitro plugin does) */
   migrate?: boolean
   /** More routes: [method, path, handler file under src/runtime/server] */
-  routes?: ['get' | 'post' | 'patch', string, string][]
+  routes?: ['get' | 'post' | 'patch' | 'delete', string, string][]
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'smile-server-'))
   const url = `file:${join(dir, 'test.db')}`
@@ -103,8 +103,12 @@ export async function startServer(options: {
   router.get('/api/qr', await load('api/qr.get.ts'))
   router.get('/api/db-info', await load('api/db-info.get.ts'))
   router.get('/api/projects', await load('api/projects/index.get.ts'))
+  router.get('/api/projects/:id/stats', await load('api/projects/[id]/stats.get.ts'))
+  router.get('/api/projects/:id/export', await load('api/projects/[id]/export.get.ts'))
   router.get('/api/projects/:id/participants', await load('api/projects/[id]/participants.get.ts'))
   router.get('/api/projects/:id/participants/:participantId', await load('api/projects/[id]/participants/[participantId].get.ts'))
+  router.get('/api/projects/:id/participants/:participantId/private', await load('api/projects/[id]/participants/[participantId]/private.get.ts'))
+  router.delete('/api/projects/:id/participants/:participantId', await load('api/projects/[id]/participants/[participantId].delete.ts'))
   // Pages the dev-auth middleware guards (the pages themselves are Nuxt's)
   for (const path of ['/dev', '/dev/**', '/presentation', '/presentation/**', '/welcome', '/dev-login', '/devices', '/presentations']) {
     router.get(path, h3.defineEventHandler(() => 'page'))
@@ -189,5 +193,6 @@ function makeBrowser(handle: Handler) {
     get: (path: string, headers?: Record<string, string>) => request('GET', path, undefined, headers),
     post: (path: string, body?: unknown, headers?: Record<string, string>) => request('POST', path, body, headers),
     patch: (path: string, body?: unknown, headers?: Record<string, string>) => request('PATCH', path, body, headers),
+    delete: (path: string, headers?: Record<string, string>) => request('DELETE', path, undefined, headers),
   }
 }

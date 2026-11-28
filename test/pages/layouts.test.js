@@ -35,6 +35,7 @@ vi.mock('../../src/runtime/components/dev/sidebar/SmileDevSideBar.vue', async ()
 vi.mock('../../src/runtime/components/dev/ResponsiveDeviceContainer.vue', async () => (await import('./stubs')).markerModule('device'))
 vi.mock('../../src/runtime/components/dev/SmileDevPresentationView.vue', async () => (await import('./stubs')).markerModule('presentation-view'))
 vi.mock('../../src/runtime/components/dev/buildconfig/BuildConfigView.vue', async () => (await import('./stubs')).markerModule('build-config'))
+vi.mock('../../src/runtime/components/dev/dashboard/SmileDevDashboardView.vue', async () => (await import('./stubs')).markerModule('dashboard-view'))
 vi.mock('../../src/runtime/components/dev/docs/SmileDevDocsView.vue', async () => (await import('./stubs')).markerModule('docs-view'))
 
 const stubs = {
@@ -314,13 +315,14 @@ describe('development layout', () => {
       expect(wrapper.find('#page').exists()).toBe(true)
     })
 
-    it('the dashboard is hidden for now: its saved view opens developer mode', async () => {
+    it('dashboard shows the data dashboard view', async () => {
       const { wrapper } = await mountDev({
         setup: (s) => {
           s.dev.mainView = 'dashboard'
         },
       })
-      expect(stub(wrapper, 'dev-navbar').exists()).toBe(true)
+      expect(stub(wrapper, 'dashboard-view').exists()).toBe(true)
+      expect(stub(wrapper, 'dev-navbar').exists()).toBe(false)
     })
 
     it('changing the view swaps what is shown', async () => {

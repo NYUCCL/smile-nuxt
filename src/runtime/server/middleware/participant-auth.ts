@@ -23,12 +23,14 @@ export default defineEventHandler(async (event) => {
     if (check.valid) {
       // Issued again once a day, so it lasts 30 days from the last request
       if (check.renew) setParticipantCookie(event, pathId, secret)
+      event.context.smileAuth = 'participant'
       return
     }
   }
 
   // A valid dev session may access any participant (dev tools / dashboard).
   if (await hasValidSession(event, 'dev')) {
+    event.context.smileAuth = 'dev'
     return
   }
 
