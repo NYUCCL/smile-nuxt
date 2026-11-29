@@ -446,6 +446,40 @@ describe('useAPI composable', () => {
 
       expect(errorSpy).toHaveBeenCalledWith('SMILE API: recordPageData() - No route name available')
     })
+
+    it('should stamp pageMeta for explicit survey options and route meta.survey', () => {
+      setMockRoute('/landing', 'landing')
+      api.recordPageData({ q1: 'yes' }, { routeName: 'strategy', survey: true, title: 'Strategy Survey' })
+      expect(api.data.pageMeta.strategy).toEqual({
+        kind: 'survey',
+        source: 'custom',
+        title: 'Strategy Survey',
+      })
+      expect(api.data.pageData_strategy.visit_0.data).toEqual([{ q1: 'yes' }])
+
+      api.recordPageData({ device_type: 'Desktop Computer' }, {
+        routeName: 'my_device',
+        survey: true,
+        source: 'builtin',
+        schema: 'smile:device@1',
+        title: 'Device Survey',
+      })
+      expect(api.data.pageMeta.my_device).toEqual({
+        kind: 'survey',
+        source: 'builtin',
+        schema: 'smile:device@1',
+        title: 'Device Survey',
+      })
+
+      api.route.meta = { survey: 'Post-Task Questionnaire' }
+      api.recordPageData({ feeling: 'good' })
+      expect(api.data.pageMeta.landing).toEqual({
+        kind: 'survey',
+        source: 'custom',
+        title: 'Post-Task Questionnaire',
+      })
+      api.route.meta = {}
+    })
   })
 
   describe('deprecated methods', () => {

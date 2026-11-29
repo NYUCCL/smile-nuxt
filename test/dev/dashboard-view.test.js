@@ -11,10 +11,10 @@ import MiniBarChart from '../../src/runtime/components/dev/dashboard/MiniBarChar
 import RouteOrder from '../../src/runtime/components/dev/dashboard/RouteOrder.vue'
 import GeoMapChart from '../../src/runtime/components/dev/dashboard/GeoMapChart.vue'
 import ParticipantInspector from '../../src/runtime/components/dev/dashboard/ParticipantInspector.vue'
+import ParticipantProgress from '../../src/runtime/components/dev/dashboard/ParticipantProgress.vue'
 import DashboardOverview from '../../src/runtime/components/dev/dashboard/DashboardOverview.vue'
 import {
-  buildAgentDebugPrompt, copyToClipboard, extractOrderedFormFields, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, toMillis, formatDuration, formatBytes, isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, summarizeBrowserEvents, participantDurationMs,
-  DEMOGRAPHIC_LABELS, DEMOGRAPHIC_ORDER,
+  buildAgentDebugPrompt, copyToClipboard, deviceClassLabel, deviceClassTooltip, extractQuizRows, formatDate, formatCompactDate, formatDateInTimezone, formatUtcOffset, toMillis, formatDuration, formatBytes, isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, summarizeBrowserEvents, participantDurationMs,
 } from '../../src/runtime/components/dev/dashboard/dashboardFormat.js'
 import { EVENT_TYPE, encodeInteractionChunk, bytesToBase64 } from '../../src/runtime/core/telemetry/codec.js'
 import { createStore, mountComponent, moduleComponents } from '../components/mount'
@@ -553,7 +553,7 @@ describe('SmileDevDashboardView', () => {
       await openParticipants(wrapper, 0)
       expect(records(wrapper)).toHaveLength(3)
       const rec2Tags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
-      expect(rec2Tags).toEqual(['Withdrawn', 'Oversize', '2 err', 'Bot flag (3)'])
+      expect(rec2Tags).toEqual(['Oversize', '2 err', 'Bot flag (3)'])
 
       // Status filter: flagged only & errors only
       await wrapper.find('select[aria-label="Filter by status"]').setValue('flagged')
@@ -589,13 +589,15 @@ describe('SmileDevDashboardView', () => {
         {
           ...RECORDS[1],
           deviceClass: 'mobile',
+          webdriver: true,
           reportedAi: true,
           reportedTools: false,
           reportedAssistiveTech: true,
         },
         {
           ...RECORDS[2],
-          deviceClass: 'tablet',
+          deviceClass: 'tv',
+          reportedDeviceType: 'Television',
           reportedAi: false,
           reportedTools: false,
           reportedAssistiveTech: false,
@@ -604,20 +606,26 @@ describe('SmileDevDashboardView', () => {
       await wrapper.find('input[placeholder="Filter ID or service…"]').setValue('')
       await wrapper.find('button[title="Refresh"]').trigger('click')
       await flushPromises()
-      const rec1Tags = records(wrapper).find(r => r.text().includes('rec/1')).findAll('.rec-tag').map(t => t.text())
+      const rec1Row = records(wrapper).find(r => r.text().includes('rec/1'))
+      const rec1Tags = rec1Row.findAll('.rec-tag').map(t => t.text())
       expect(rec1Tags).toContain('Bot flag')
-      expect(rec1Tags).toContain('Desktop')
       expect(rec1Tags).toContain('Tool use')
-      const rec2ScreenTags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
-      expect(rec2ScreenTags).toContain('Mobile')
+      expect(rec1Row.find('.rec-device').text()).toBe('Desktop')
+      const rec2Row = records(wrapper).find(r => r.text().includes('rec-2'))
+      const rec2ScreenTags = rec2Row.findAll('.rec-tag').map(t => t.text())
+      expect(rec2Row.find('.rec-device.is-mobile').text()).toBe('Mobile')
+      expect(rec2ScreenTags).toContain('Webdriver')
       expect(rec2ScreenTags).toContain('AI use')
       expect(rec2ScreenTags).toContain('Assistive tech')
+      expect(records(wrapper).find(r => r.text().includes('rec-3')).find('.rec-device').text()).toBe('TV')
 
       const deviceSelect = wrapper.find('select[aria-label="Filter by device or screening"]')
       await deviceSelect.setValue('mobile')
       expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
-      await deviceSelect.setValue('non_desktop')
-      expect(records(wrapper).map(r => r.find('.rec-id').text()).sort()).toEqual(['rec-2', 'rec-3'])
+      await deviceSelect.setValue('tv_other')
+      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-3'])
+      await deviceSelect.setValue('webdriver')
+      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
       await deviceSelect.setValue('ai_tools')
       expect(records(wrapper).map(r => r.find('.rec-id').text()).sort()).toEqual(['rec-2', 'rec/1'])
       await deviceSelect.setValue('assistive')
@@ -1082,6 +1090,14 @@ describe('dashboardFormat and chart helpers', () => {
     ])
 
     // Timezone & form-extraction helpers
+    expect(formatCompactDate(null)).toBe('—')
+    expect(formatCompactDate('bad-date')).toBe('bad-date')
+    const nowRef = Date.UTC(2026, 10, 29, 15, 0, 0)
+    expect(formatCompactDate(nowRef - 20_000, nowRef)).toBe('just now')
+    expect(formatCompactDate(nowRef - 12 * 60_000, nowRef)).toBe('12m ago')
+    expect(formatCompactDate(nowRef - 3 * 3_600_000, nowRef)).toBe('3h ago')
+    expect(formatCompactDate(Date.UTC(2026, 9, 15, 14, 0, 0), nowRef)).toContain('Oct')
+    expect(formatCompactDate(Date.UTC(2025, 1, 3, 14, 0, 0), nowRef)).toContain('2025')
     expect(formatDateInTimezone(null, 'America/New_York')).toBe('—')
     expect(formatDateInTimezone('not-a-date', 'America/New_York')).toBe('not-a-date')
     expect(formatDateInTimezone(1700000000000, 'America/New_York')).toContain('2023')
@@ -1089,24 +1105,22 @@ describe('dashboardFormat and chart helpers', () => {
     expect(formatUtcOffset(null)).toBe('')
     expect(formatUtcOffset(300)).toBe('UTC-5')
     expect(formatUtcOffset(-330)).toBe('UTC+5:30')
-    expect(extractOrderedFormFields(null, ['demograph'], [], DEMOGRAPHIC_ORDER, DEMOGRAPHIC_LABELS)).toEqual([])
-    expect(extractOrderedFormFields(
-      { demographicForm: { gender: 'Female', custom_note: ['a', 'b'], meta_obj: { x: 1 }, empty_val: '' } },
-      ['demograph'],
-      ['demographicForm'],
-      DEMOGRAPHIC_ORDER,
-      DEMOGRAPHIC_LABELS,
-    )).toEqual([
-      { key: 'gender', label: 'Gender', value: 'Female' },
-      { key: 'custom_note', label: 'Custom Note', value: 'a, b' },
-      { key: 'meta_obj', label: 'Meta Obj', value: '{"x":1}' },
-    ])
     expect(summarizeBrowserEvents(null)).toEqual([])
     expect(summarizeBrowserEvents({ browserData: [{ event_type: 'blur' }, { eventType: 'blur' }, { event_type: 'resize' }, {}] })).toEqual([
       { label: 'blur', value: 2 },
       { label: 'resize', value: 1 },
       { label: 'unknown', value: 1 },
     ])
+    expect(deviceClassLabel('tv')).toBe('TV')
+    expect(deviceClassLabel('other', 'I\'m not sure')).toBe('Not sure')
+    expect(deviceClassLabel('other', 'I\'d rather not say')).toBe('Declined')
+    expect(deviceClassLabel('other', 'Other')).toBe('Other')
+    expect(deviceClassLabel(null)).toBe('')
+    expect(deviceClassTooltip(null)).toBe('')
+    expect(deviceClassTooltip({ deviceClass: 'desktop', deviceClassSource: 'inferred', reportedDeviceType: 'I\'m not sure', inferredDeviceClass: 'desktop' }))
+      .toContain('Self-reported: I\'m not sure · Inferred from browser: Desktop')
+    expect(deviceClassTooltip({ deviceClass: 'mobile', deviceClassSource: 'inferred' })).toContain('Inferred from browser: Mobile')
+    expect(deviceClassTooltip({ deviceClass: 'tv' })).toBe('Device: TV')
   })
 
   it('MiniBarChart handles empty, all-zero, vertical hover tooltip, and horizontal footer', async () => {
@@ -1225,6 +1239,13 @@ describe('dashboardFormat and chart helpers', () => {
             userTimezone: 'America/New_York',
             userTimezoneOffset: 300,
             browserData: [{ event_type: 'blur' }, { event_type: 'resize' }],
+            routeOrder: [{ route: 'demograph' }, { route: 'device' }, { route: 'feedback' }, { route: 'strategy' }],
+            pageMeta: {
+              demograph: { kind: 'survey', source: 'builtin', schema: 'smile:demographics@1', title: 'Demographic Survey' },
+              device: { kind: 'survey', source: 'builtin', schema: 'smile:device@1', title: 'Device Survey' },
+              feedback: { kind: 'survey', source: 'builtin', schema: 'smile:feedback@1', title: 'Feedback Survey' },
+              strategy: { kind: 'survey', source: 'custom', title: 'Strategy Survey' },
+            },
             pageData_demograph: {
               visit_0: {
                 data: [{ gender: 'Female', country: 'United States', education_level: 'Bachelor', fluent_english: 'Yes' }],
@@ -1240,6 +1261,10 @@ describe('dashboardFormat and chart helpers', () => {
                 data: [{ difficulty_rating: '2 - Easy', enjoyment_rating: '5 - Fun', feedback: 'Clear instructions', issues: 'None' }],
               },
             },
+            pageData_strategy: {
+              visit_0: { data: [{ approach: 'Trial 1 guess' }] },
+              visit_1: { data: [{ approach: 'Used mental math' }] },
+            },
           },
         },
       },
@@ -1247,9 +1272,9 @@ describe('dashboardFormat and chart helpers', () => {
     })
 
     expect(wrapper.find('.sd-recruit-pill').text()).toBe('prolific')
-    expect(wrapper.find('.sd-flag-strip').text()).toContain('Consented')
-    expect(wrapper.find('.sd-flag-strip').text()).toContain('Done')
-    expect(wrapper.find('.sd-flag-strip').text()).toContain('Verified')
+    expect(wrapper.find('.sd-prog.is-full').text()).toContain('Consent')
+    expect(wrapper.find('.sd-prog.is-full').text()).toContain('Visible')
+    expect(wrapper.find('.sd-prog.is-full').text()).toContain('Done')
     expect(wrapper.text()).toContain('Participant Overview')
     expect(wrapper.text()).toContain('abcdef0123456789…')
     expect(wrapper.text()).toContain('COMP-12345-oo')
@@ -1263,16 +1288,33 @@ describe('dashboardFormat and chart helpers', () => {
     expect(wrapper.text()).toContain('NYU Net')
     expect(wrapper.text()).toContain('New York University')
     expect(wrapper.text()).toContain('UTC-5')
-    expect(wrapper.text()).toContain('Demographic Survey')
-    expect(wrapper.text()).toContain('Female')
-    expect(wrapper.text()).toContain('Device Survey')
-    expect(wrapper.text()).toContain('Smartphone')
     expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Mobile')
+    expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Webdriver')
     expect(wrapper.find('.sd-insp-badge-row').text()).toContain('AI use')
     expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Tool use')
     expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Assistive tech')
-    expect(wrapper.text()).toContain('Feedback Survey')
-    expect(wrapper.text()).toContain('Clear instructions')
+
+    // Tabbed Surveys card: Demographics (first tab), Device, Feedback (Built-in), Strategy (Custom, multi-visit)
+    const surveyTabs = wrapper.findAll('.sd-survey-tab')
+    expect(surveyTabs.map(t => t.text())).toEqual(['Demographics', 'Device', 'Feedback', 'Strategy Survey'])
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Demographic Survey')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Female')
+    expect(wrapper.find('.sd-origin-pill.is-modified').text()).toBe('Modified')
+
+    await surveyTabs[1].trigger('click')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Device Survey')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Smartphone')
+
+    await surveyTabs[2].trigger('click')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Feedback Survey')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Clear instructions')
+    expect(wrapper.find('.sd-origin-pill.is-builtin').text()).toBe('Built-in')
+
+    await surveyTabs[3].trigger('click')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Strategy Survey')
+    expect(wrapper.find('.sd-survey-pane').text()).toContain('Used mental math')
+    expect(wrapper.find('.sd-origin-pill.is-custom').text()).toBe('Custom')
+    expect(wrapper.findAll('.sd-survey-visit-label').map(v => v.text())).toEqual(['visit_0', 'visit_1'])
 
     // Copy completion code
     await wrapper.find('button[title="Copy completion code"]').trigger('click')
@@ -1314,9 +1356,63 @@ describe('dashboardFormat and chart helpers', () => {
     })
     expect(single.find('.sd-match-pill.is-static').text()).toBe('1 record')
     expect(single.text()).toContain('Timezone estimate')
-    expect(single.find('.sd-flag-seg.is-err').text()).toContain('Consented')
+    expect(single.findAll('.sd-prog.is-full .sd-prog-seg.is-pending')).toHaveLength(2)
     expect(single.find('.sd-insp-badge-row').text()).toContain('Tablet')
     expect(single.find('.sd-insp-badge-row').text()).toContain('Tool use')
+
+    // TV and inferred-desktop device badges + clicking Webdriver badge jumps to telemetry tab
+    const tvWrapper = mountComponent(ParticipantInspector, {
+      props: {
+        projectId: 'p-beta',
+        record: {
+          ...FULL_RECORD,
+          environment: { deviceClass: 'tv', deviceClassSource: 'inferred', inferredDeviceClass: 'tv', webdriver: true },
+        },
+      },
+      global: { stubs: { ParticipantActivityPanel: true } },
+    })
+    expect(tvWrapper.find('.sd-insp-badge-row').text()).toContain('TV (inferred)')
+    await tvWrapper.find('button.sd-screen-pill.is-err').trigger('click')
+    expect(tvWrapper.findAll('.sd-insp-tabs .sd-tab').find(t => t.text().includes('Telemetry')).attributes('data-state')).toBe('active')
+
+    const otherWrapper = mountComponent(ParticipantInspector, {
+      props: {
+        projectId: 'p-beta',
+        record: {
+          ...FULL_RECORD,
+          environment: { deviceClass: 'other', deviceClassSource: 'survey', reportedDeviceType: 'I\'m not sure' },
+        },
+      },
+      global: { stubs: { ParticipantActivityPanel: true } },
+    })
+    expect(otherWrapper.find('.sd-insp-badge-row').text()).toContain('Not sure')
+  })
+
+  it('ParticipantProgress renders compact and full chevron sequences, omitting Visible unless verified', () => {
+    const inProg = mountComponent(ParticipantProgress, {
+      props: { size: 'compact', consented: true, verified: false, done: false, withdrawn: false },
+    })
+    expect(inProg.findAll('.sd-prog-seg.is-ok')).toHaveLength(1)
+    expect(inProg.findAll('.sd-prog-seg.is-active')).toHaveLength(1)
+    expect(inProg.text()).toBe('CIn progress')
+    expect(inProg.attributes('title')).toContain('Consent ✓ → In progress ●')
+
+    const doneCompact = mountComponent(ParticipantProgress, {
+      props: { size: 'compact', consented: true, verified: true, done: true, withdrawn: false },
+    })
+    expect(doneCompact.text()).toBe('CVDone')
+
+    const withdrawnCompact = mountComponent(ParticipantProgress, {
+      props: { size: 'compact', consented: true, verified: true, done: false, withdrawn: true },
+    })
+    expect(withdrawnCompact.text()).toBe('CVWithdrawn')
+    expect(withdrawnCompact.findAll('.sd-prog-seg.is-err')).toHaveLength(1)
+
+    const withdrawnFull = mountComponent(ParticipantProgress, {
+      props: { size: 'full', consented: true, verified: true, done: false, withdrawn: true },
+    })
+    expect(withdrawnFull.text()).toContain('Withdrawn')
+    expect(withdrawnFull.findAll('.sd-prog-seg.is-err')).toHaveLength(1)
   })
 
   it('DashboardOverview handles singular IP and tracked counts without feedback texts', () => {

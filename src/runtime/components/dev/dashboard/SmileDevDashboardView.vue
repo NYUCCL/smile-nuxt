@@ -1,15 +1,16 @@
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
 import {
-  Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search, User,
-  BarChart3, Users, AlertTriangle, Download, Bot, Monitor, Smartphone, Tablet, Sparkles, Accessibility,
+  Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search,
+  BarChart3, Users, AlertTriangle, Download, Bot, Monitor, Smartphone, Tablet, Tv, HelpCircle, ShieldAlert, Sparkles, Accessibility,
 } from 'lucide-vue-next'
 import DashboardOverview from './DashboardOverview.vue'
 import ParticipantInspector from './ParticipantInspector.vue'
+import ParticipantProgress from './ParticipantProgress.vue'
 import DashboardErrors from './DashboardErrors.vue'
 import DashboardExport from './DashboardExport.vue'
 import {
-  formatDate, toMillis, formatDuration, formatBytes, participantStatus, statusLabel, participantDurationMs,
+  deviceClassLabel, deviceClassTooltip, formatDate, formatCompactDate, toMillis, formatDuration, formatBytes, participantStatus, participantDurationMs,
 } from './dashboardFormat.js'
 import useSmileStore from '../../../stores/smilestore'
 
@@ -142,6 +143,12 @@ const filteredRecords = computed(() => {
     else if (deviceFilter.value === 'non_desktop') {
       if (r.deviceClass !== 'mobile' && r.deviceClass !== 'tablet') return false
     }
+    else if (deviceFilter.value === 'tv_other') {
+      if (r.deviceClass !== 'tv' && r.deviceClass !== 'other') return false
+    }
+    else if (deviceFilter.value === 'webdriver') {
+      if (!r.webdriver) return false
+    }
     else if (deviceFilter.value === 'ai_tools') {
       if (!r.reportedAi && !r.reportedTools) return false
     }
@@ -149,7 +156,7 @@ const filteredRecords = computed(() => {
       if (!r.reportedAssistiveTech) return false
     }
     if (!q) return true
-    return [r.id, r.recruitmentService, r.lastError, r.deviceClass]
+    return [r.id, r.recruitmentService, r.lastError, r.deviceClass, r.reportedDeviceType]
       .some(v => (v || '').toLowerCase().includes(q))
   })
 
@@ -166,6 +173,17 @@ const problemCount = computed(() => {
   const logErrors = projectConsoleLogs.value?.summary?.errorCount ?? 0
   return saveProblems + logErrors
 })
+
+function hasRowTags(record) {
+  return record.oversize
+    || Boolean(record.lastError)
+    || record.consoleErrorCount > 0
+    || Boolean(record.webdriver)
+    || (record.telemetryFlags?.length ?? 0) > 0
+    || Boolean(record.reportedAi)
+    || Boolean(record.reportedTools)
+    || Boolean(record.reportedAssistiveTech)
+}
 
 async function loadDbInfo() {
   try {
@@ -626,12 +644,32 @@ onMounted(async () => {
               class="participants-split"
             >
               <div class="pane records-pane">
-                <div class="pane-title">
-                  Records
-                  <span
-                    v-if="!recordsLoading"
-                    class="pane-count"
-                  >({{ filteredRecords.length }}{{ filteredRecords.length !== records.length ? ` / ${records.length}` : '' }})</span>
+                <div class="pane-title is-split">
+                  <span>
+                    Records
+                    <span
+                      v-if="!recordsLoading"
+                      class="pane-count"
+                    >({{ filteredRecords.length }}{{ filteredRecords.length !== records.length ? ` / ${records.length}` : '' }})</span>
+                  </span>
+                  <select
+                    v-model="sortBy"
+                    aria-label="Sort participants"
+                    class="sd-select-inline"
+                  >
+                    <option value="updated">
+                      Sort: Updated
+                    </option>
+                    <option value="created">
+                      Sort: Created
+                    </option>
+                    <option value="duration">
+                      Sort: Duration
+                    </option>
+                    <option value="size">
+                      Sort: Size
+                    </option>
+                  </select>
                 </div>
 
                 <!-- Record search & filters -->
@@ -692,6 +730,12 @@ onMounted(async () => {
                       <option value="non_desktop">
                         Mobile / Tablet
                       </option>
+                      <option value="tv_other">
+                        TV / Other
+                      </option>
+                      <option value="webdriver">
+                        Webdriver
+                      </option>
                       <option value="ai_tools">
                         AI / Tools
                       </option>
@@ -699,28 +743,10 @@ onMounted(async () => {
                         Assistive tech
                       </option>
                     </select>
-                    <select
-                      v-model="sortBy"
-                      aria-label="Sort participants"
-                      class="sd-select-native"
-                    >
-                      <option value="updated">
-                        Updated
-                      </option>
-                      <option value="created">
-                        Created
-                      </option>
-                      <option value="duration">
-                        Duration
-                      </option>
-                      <option value="size">
-                        Size
-                      </option>
-                    </select>
                   </div>
                 </div>
 
-                <div class="pane-scroll">
+                <div class="pane-scroll records-scroll">
                   <p
                     v-if="recordsError"
                     class="empty is-error"
@@ -754,27 +780,37 @@ onMounted(async () => {
                     :class="{ selected: record.id === selectedRecordId }"
                     @click="selectRecord(record.id)"
                   >
-                    <User class="size-3.5 shrink-0 text-sd-text-muted mt-0.5" />
-                    <span class="rec-item-body">
-                      <span class="rec-item-top">
-                        <span class="rec-id sd-mono truncate">{{ record.id }}</span>
-                      </span>
-                      <span class="rec-item-meta">
-                        <span>{{ formatDate(record.updatedAt || record.createdAt) }}</span>
-                        <span v-if="record.recruitmentService">· {{ record.recruitmentService }}</span>
-                        <span v-if="participantDurationMs(record) !== null">· {{ formatDuration(participantDurationMs(record)) }}</span>
-                        <span v-if="record.dataBytes != null">· {{ formatBytes(record.dataBytes) }}</span>
-                      </span>
-                      <span class="rec-tags">
+                    <!-- Row 1: lifecycle progress stepper + truncated ID (left), compact local time (right) -->
+                    <span class="rec-row-top">
+                      <ParticipantProgress
+                        size="compact"
+                        :consented="Boolean(record.consented)"
+                        :verified="Boolean(record.verifiedVisibility)"
+                        :done="Boolean(record.done)"
+                        :withdrawn="Boolean(record.withdrawn)"
+                      />
+                      <span
+                        class="rec-id sd-mono truncate"
+                        :title="record.id"
+                      >{{ record.id }}</span>
+                      <span
+                        class="rec-time"
+                        :title="`Updated (your local time): ${formatDate(record.updatedAt || record.createdAt)}`"
+                      >{{ formatCompactDate(record.updatedAt || record.createdAt) }}</span>
+                    </span>
+
+                    <!-- Row 2: recruitment channel & device (left), duration & size (right) -->
+                    <span class="rec-row-meta">
+                      <span class="rec-meta-left">
                         <span
-                          class="rec-tag"
-                          :class="`is-${participantStatus(record)}`"
-                        >{{ statusLabel(participantStatus(record)) }}</span>
+                          v-if="record.recruitmentService"
+                          class="rec-channel"
+                        >{{ record.recruitmentService }}</span>
                         <span
                           v-if="record.deviceClass"
-                          class="rec-tag"
-                          :class="record.deviceClass === 'mobile' ? 'is-in_progress' : 'is-device'"
-                          :title="`Device class: ${record.deviceClass}`"
+                          class="rec-device"
+                          :class="record.deviceClass === 'mobile' ? 'is-mobile' : ''"
+                          :title="deviceClassTooltip(record)"
                         >
                           <Smartphone
                             v-if="record.deviceClass === 'mobile'"
@@ -784,56 +820,88 @@ onMounted(async () => {
                             v-else-if="record.deviceClass === 'tablet'"
                             class="size-2.5"
                           />
+                          <Tv
+                            v-else-if="record.deviceClass === 'tv'"
+                            class="size-2.5"
+                          />
+                          <HelpCircle
+                            v-else-if="record.deviceClass === 'other'"
+                            class="size-2.5"
+                          />
                           <Monitor
                             v-else
                             class="size-2.5"
                           />
-                          <span>{{ record.deviceClass === 'mobile' ? 'Mobile' : record.deviceClass === 'tablet' ? 'Tablet' : 'Desktop' }}</span>
+                          <span>{{ deviceClassLabel(record.deviceClass, record.reportedDeviceType) }}</span>
                         </span>
+                      </span>
+                      <span class="rec-meta-right">
+                        <span v-if="participantDurationMs(record) !== null">{{ formatDuration(participantDurationMs(record)) }}</span>
                         <span
-                          v-if="record.reportedAi"
-                          class="rec-tag is-error"
-                          title="Participant self-reported as AI in device survey"
-                        >
-                          <Sparkles class="size-2.5" />
-                          <span>AI use</span>
-                        </span>
-                        <span
-                          v-if="record.reportedTools"
-                          class="rec-tag is-withdrawn"
-                          title="Participant reported using AI or external tools in device survey"
-                        >
-                          <Sparkles class="size-2.5" />
-                          <span>Tool use</span>
-                        </span>
-                        <span
-                          v-if="record.reportedAssistiveTech"
-                          class="rec-tag is-in_progress"
-                          title="Participant reported using assistive technology in device survey"
-                        >
-                          <Accessibility class="size-2.5" />
-                          <span>Assistive tech</span>
-                        </span>
-                        <span
-                          v-if="record.oversize || record.lastError"
-                          class="rec-tag is-error"
-                          :title="record.lastError || 'Oversize record'"
-                        >{{ record.oversize ? 'Oversize' : 'Save error' }}</span>
-                        <span
-                          v-if="record.consoleErrorCount > 0"
-                          class="rec-tag is-error"
-                          :title="`${record.consoleErrorCount} console ${record.consoleErrorCount === 1 ? 'error' : 'errors'}`"
-                        >{{ record.consoleErrorCount }} err</span>
-                        <span
-                          v-if="(record.telemetryFlags?.length ?? 0) > 0"
-                          class="rec-tag is-clickable"
-                          :class="record.telemetryFlags.some(f => f.severity === 'high') ? 'is-error' : 'is-withdrawn'"
-                          :title="`${record.telemetryFlags.map(f => f.detail ? `${f.label}: ${f.detail}` : f.label || f.shortLabel).join('\n')}\nClick to inspect telemetry & flags`"
-                          @click.stop="selectRecord(record.id, 'telemetry')"
-                        >
-                          <Bot class="size-2.5" />
-                          <span>{{ record.telemetryFlags.length === 1 ? 'Bot flag' : `Bot flag (${record.telemetryFlags.length})` }}</span>
-                        </span>
+                          v-if="participantDurationMs(record) !== null && record.dataBytes != null"
+                          class="rec-sep"
+                        >·</span>
+                        <span v-if="record.dataBytes != null">{{ formatBytes(record.dataBytes) }}</span>
+                      </span>
+                    </span>
+
+                    <!-- Row 3: variable-length wrapping strip for errors, screening, and bot flags -->
+                    <span
+                      v-if="hasRowTags(record)"
+                      class="rec-tags"
+                    >
+                      <span
+                        v-if="record.oversize || record.lastError"
+                        class="rec-tag is-error"
+                        :title="record.lastError || 'Oversize record'"
+                      >{{ record.oversize ? 'Oversize' : 'Save error' }}</span>
+                      <span
+                        v-if="record.consoleErrorCount > 0"
+                        class="rec-tag is-error"
+                        :title="`${record.consoleErrorCount} console ${record.consoleErrorCount === 1 ? 'error' : 'errors'}`"
+                      >{{ record.consoleErrorCount }} err</span>
+                      <span
+                        v-if="record.webdriver"
+                        class="rec-tag is-error is-clickable"
+                        title="navigator.webdriver is true — click to inspect Telemetry & Signals"
+                        @click.stop="selectRecord(record.id, 'telemetry')"
+                      >
+                        <ShieldAlert class="size-2.5" />
+                        <span>Webdriver</span>
+                      </span>
+                      <span
+                        v-if="record.reportedAi"
+                        class="rec-tag is-error"
+                        title="Participant self-reported as AI in device survey"
+                      >
+                        <Sparkles class="size-2.5" />
+                        <span>AI use</span>
+                      </span>
+                      <span
+                        v-if="record.reportedTools"
+                        class="rec-tag is-withdrawn"
+                        title="Participant reported using AI or external tools in device survey"
+                      >
+                        <Sparkles class="size-2.5" />
+                        <span>Tool use</span>
+                      </span>
+                      <span
+                        v-if="record.reportedAssistiveTech"
+                        class="rec-tag is-in_progress"
+                        title="Participant reported using assistive technology in device survey"
+                      >
+                        <Accessibility class="size-2.5" />
+                        <span>Assistive tech</span>
+                      </span>
+                      <span
+                        v-if="(record.telemetryFlags?.length ?? 0) > 0"
+                        class="rec-tag is-clickable"
+                        :class="record.telemetryFlags.some(f => f.severity === 'high') ? 'is-error' : 'is-withdrawn'"
+                        :title="`${record.telemetryFlags.map(f => f.detail ? `${f.label}: ${f.detail}` : f.label || f.shortLabel).join('\n')}\nClick to inspect telemetry & flags`"
+                        @click.stop="selectRecord(record.id, 'telemetry')"
+                      >
+                        <Bot class="size-2.5" />
+                        <span>{{ record.telemetryFlags.length === 1 ? 'Bot flag' : `Bot flag (${record.telemetryFlags.length})` }}</span>
                       </span>
                     </span>
                   </button>
@@ -1118,7 +1186,7 @@ onMounted(async () => {
 }
 
 .records-pane {
-  flex: 0 0 296px;
+  flex: 0 0 280px;
 }
 
 .detail-pane {
@@ -1139,6 +1207,26 @@ onMounted(async () => {
   background: var(--sd-chrome);
 }
 
+.pane-title.is-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.35rem 0.65rem;
+}
+
+.sd-select-inline {
+  height: 22px;
+  font-size: 10.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0 0.3rem;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+  color: var(--sd-text-muted);
+}
+
 .pane-count {
   font-weight: 400;
   margin-left: 0.25rem;
@@ -1149,6 +1237,10 @@ onMounted(async () => {
   min-height: 0;
   overflow-y: auto;
   padding: 0.25rem;
+}
+
+.records-scroll {
+  padding: 0;
 }
 
 .empty {
@@ -1290,14 +1382,15 @@ onMounted(async () => {
 
 .list-item {
   display: flex;
-  align-items: flex-start;
-  gap: 0.45rem;
+  flex-direction: column;
+  gap: 0.22rem;
   width: 100%;
   text-align: left;
-  padding: 0.42rem 0.5rem;
-  border-radius: var(--sd-radius);
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--sd-line);
   cursor: pointer;
   color: var(--sd-text);
+  transition: background-color 0.1s ease;
 }
 
 .list-item:hover {
@@ -1307,25 +1400,79 @@ onMounted(async () => {
 .list-item.selected {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
+  box-shadow: inset 3px 0 0 var(--sd-accent);
 }
 
-.rec-item-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.rec-item-top {
+.rec-row-top {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
 .rec-id {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.rec-time {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--sd-text-muted);
+}
+
+.rec-row-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 10.5px;
+  color: var(--sd-text-muted);
+  min-width: 0;
+}
+
+.rec-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rec-channel {
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rec-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+
+.rec-device.is-mobile {
+  color: var(--sd-info);
+  font-weight: 500;
+}
+
+.rec-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rec-sep {
+  opacity: 0.6;
 }
 
 .rec-tags {
@@ -1342,7 +1489,7 @@ onMounted(async () => {
   font-size: 10px;
   line-height: 1.3;
   padding: 0.05rem 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--sd-radius);
   font-weight: 500;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);
@@ -1374,13 +1521,5 @@ onMounted(async () => {
 
 .rec-tag.is-clickable:hover {
   text-decoration: underline;
-}
-
-.rec-item-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  font-size: 10.5px;
-  color: var(--sd-text-muted);
 }
 </style>

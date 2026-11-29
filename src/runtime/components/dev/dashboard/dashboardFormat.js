@@ -17,6 +17,31 @@ export function formatDate(value) {
 }
 
 /**
+ * Format a timestamp compactly in the viewer's local timezone for dense list
+ * rows: relative age within 24 hours ("just now", "12m ago", "3h ago"), short
+ * month/day/time within the current year, or short month/day/year for older rows.
+ * @param {string | number | null | undefined} value - Raw timestamp
+ * @param {number} [nowMs] - Optional current epoch ms (for deterministic tests)
+ * @returns {string} Compact local timestamp or an em dash
+ */
+export function formatCompactDate(value, nowMs = Date.now()) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
+  const diffMs = nowMs - d.getTime()
+  if (diffMs >= 0 && diffMs < 86_400_000) {
+    const mins = Math.floor(diffMs / 60_000)
+    if (mins < 1) return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    return `${Math.floor(diffMs / 3_600_000)}h ago`
+  }
+  const sameYear = d.getFullYear() === new Date(nowMs).getFullYear()
+  return new Intl.DateTimeFormat('en-US', sameYear
+    ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+    : { month: 'short', day: 'numeric', year: 'numeric' }).format(d)
+}
+
+/**
  * Format a timestamp in a specific IANA timezone, falling back to local locale
  * formatting if no valid timezone is provided.
  * @param {string | number | null | undefined} value - Raw timestamp
@@ -344,160 +369,44 @@ export function buildAgentDebugPrompt(ctx = {}) {
   return lines.join('\n')
 }
 
-export const DEMOGRAPHIC_LABELS = {
-  gender: 'Gender',
-  dob: 'Date of Birth',
-  age: 'Age',
-  country: 'Country',
-  zipcode: 'ZIP Code',
-  race: 'Race/Ethnicity',
-  hispanic: 'Hispanic/Latino',
-  education_level: 'Education',
-  education: 'Education',
-  household_income: 'Household Income',
-  income: 'Household Income',
-  fluent_english: 'Fluent in English',
-  normal_vision: 'Normal Vision',
-  color_blind: 'Color Blind',
-  learning_disability: 'Learning Disability',
-  neurodevelopmental_disorder: 'Neurodevelopmental Disorder',
-  psychiatric_disorder: 'Psychiatric Disorder',
-}
-
-export const DEMOGRAPHIC_ORDER = [
-  'gender',
-  'dob',
-  'age',
-  'country',
-  'zipcode',
-  'race',
-  'hispanic',
-  'education_level',
-  'education',
-  'household_income',
-  'income',
-  'fluent_english',
-  'normal_vision',
-  'color_blind',
-  'learning_disability',
-  'neurodevelopmental_disorder',
-  'psychiatric_disorder',
-]
-
-export const DEVICE_LABELS = {
-  device_type: 'Device',
-  device: 'Device',
-  browser: 'Browser',
-  os: 'OS',
-  pointer: 'Pointer',
-  connection: 'Connection',
-  connection_quality: 'Connection Quality',
-  assistive_technology: 'Assistive Technology',
-  tools: 'Tools',
-  ai: 'AI Usage',
-}
-
-export const DEVICE_ORDER = [
-  'device_type',
-  'device',
-  'browser',
-  'os',
-  'pointer',
-  'connection',
-  'connection_quality',
-  'assistive_technology',
-  'tools',
-  'ai',
-]
-
-export const FEEDBACK_LABELS = {
-  difficulty_rating: 'Difficulty',
-  difficulty: 'Difficulty',
-  enjoyment_rating: 'Enjoyment',
-  enjoyment: 'Enjoyment',
-  feedback: 'Feedback',
-  issues: 'Issues',
-}
-
-export const FEEDBACK_ORDER = [
-  'difficulty_rating',
-  'difficulty',
-  'enjoyment_rating',
-  'enjoyment',
-  'feedback',
-  'issues',
-]
-
-function findLatestFormRecord(dataObj, pageNames, legacyKeys) {
-  if (!dataObj || typeof dataObj !== 'object') return null
-  for (const name of pageNames) {
-    const page = dataObj[`pageData_${name}`]
-    if (!page || typeof page !== 'object') continue
-    const visits = Object.keys(page)
-      .filter(k => /^visit_\d+$/.test(k))
-      .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))
-    for (let i = visits.length - 1; i >= 0; i -= 1) {
-      const visit = page[visits[i]]
-      if (!Array.isArray(visit?.data)) continue
-      for (let j = visit.data.length - 1; j >= 0; j -= 1) {
-        const entry = visit.data[j]
-        if (entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length > 0) {
-          return entry
-        }
-      }
-    }
+/**
+ * Compact display label for a participant's device classification, surfacing
+ * TV / Other / Unsure / Declined answers when present.
+ * @param {string | null | undefined} deviceClass - Classified device form factor
+ * @param {string | null | undefined} [reportedDeviceType] - Raw device survey answer
+ * @returns {string} Short display label
+ */
+export function deviceClassLabel(deviceClass, reportedDeviceType = null) {
+  if (deviceClass === 'mobile') return 'Mobile'
+  if (deviceClass === 'tablet') return 'Tablet'
+  if (deviceClass === 'desktop') return 'Desktop'
+  if (deviceClass === 'tv') return 'TV'
+  if (deviceClass === 'other') {
+    const raw = (reportedDeviceType || '').toLowerCase()
+    if (raw.includes('not sure')) return 'Not sure'
+    if (raw.includes('rather not')) return 'Declined'
+    return 'Other'
   }
-  for (const key of legacyKeys) {
-    const legacy = dataObj[key]
-    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy) && Object.keys(legacy).length > 0) {
-      return legacy
-    }
-  }
-  return null
-}
-
-function formatFormValue(val) {
-  if (Array.isArray(val)) return val.join(', ')
-  if (typeof val === 'object') return JSON.stringify(val)
-  return String(val)
-}
-
-function titleizeKey(key) {
-  return key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  return ''
 }
 
 /**
- * Extracts ordered `{ key, label, value }` rows from a participant's survey
- * page (`pageData_<name>` or legacy top-level form key).
- * @param {Record<string, unknown> | null | undefined} dataObj - Participant data object
- * @param {string[]} pageNames - Candidate `pageData_<name>` suffixes
- * @param {string[]} legacyKeys - Candidate legacy top-level form keys
- * @param {string[]} fieldOrder - Preferred display order of field keys
- * @param {Record<string, string>} labels - Friendly label map
- * @returns {Array<{ key: string, label: string, value: string }>} Ordered field entries
+ * Tooltip describing both the self-reported device survey answer and the
+ * browser-inferred device class when available.
+ * @param {{ deviceClass?: string|null, deviceClassSource?: string|null, reportedDeviceType?: string|null, inferredDeviceClass?: string|null } | null | undefined} info - Device info
+ * @returns {string} Explanatory tooltip
  */
-export function extractOrderedFormFields(dataObj, pageNames, legacyKeys, fieldOrder, labels) {
-  const form = findLatestFormRecord(dataObj, pageNames, legacyKeys)
-  if (!form) return []
-  const seen = new Set()
-  const out = []
-  const pushKey = (key) => {
-    const raw = form[key]
-    if (raw === undefined || raw === null || raw === '') return
-    seen.add(key)
-    out.push({
-      key,
-      label: labels[key] || titleizeKey(key),
-      value: formatFormValue(raw),
-    })
+export function deviceClassTooltip(info) {
+  if (!info?.deviceClass) return ''
+  const parts = []
+  if (info.reportedDeviceType) parts.push(`Self-reported: ${info.reportedDeviceType}`)
+  if (info.inferredDeviceClass) {
+    parts.push(`Inferred from browser: ${deviceClassLabel(info.inferredDeviceClass)}`)
   }
-  for (const key of fieldOrder) {
-    if (Object.prototype.hasOwnProperty.call(form, key)) pushKey(key)
+  else if (info.deviceClassSource === 'inferred') {
+    parts.push(`Inferred from browser: ${deviceClassLabel(info.deviceClass)}`)
   }
-  for (const key of Object.keys(form)) {
-    if (!seen.has(key)) pushKey(key)
-  }
-  return out
+  return parts.length > 0 ? parts.join(' · ') : `Device: ${deviceClassLabel(info.deviceClass)}`
 }
 
 /**

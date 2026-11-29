@@ -425,17 +425,19 @@ describe('the project routes (scoped to this owner and repo)', () => {
     expect(reply.body).toEqual([
       {
         id: 'b', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(7000).toISOString(),
-        rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
+        rev: 0, consented: null, done: null, withdrawn: null, verifiedVisibility: false, recruitmentService: null, startedAt: null, endedAt: null,
         dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
-        interactionSummary: null, telemetryFlags: [],
-        deviceClass: null, reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
+        interactionSummary: null, telemetryFlags: [], webdriver: false,
+        deviceClass: null, deviceClassSource: null, deviceSurveyOrigin: null, reportedDeviceType: null, inferredDeviceClass: null,
+        reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
       },
       {
         id: 'a', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(6000).toISOString(),
-        rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
+        rev: 0, consented: null, done: null, withdrawn: null, verifiedVisibility: false, recruitmentService: null, startedAt: null, endedAt: null,
         dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
-        interactionSummary: null, telemetryFlags: [],
-        deviceClass: null, reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
+        interactionSummary: null, telemetryFlags: [], webdriver: false,
+        deviceClass: null, deviceClassSource: null, deviceSurveyOrigin: null, reportedDeviceType: null, inferredDeviceClass: null,
+        reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
       },
     ])
     expect((await browser.get(`/api/projects/${enc('nyuccl:stroop:pilot:test')}/participants`)).body).toEqual([])
@@ -470,6 +472,10 @@ describe('the project routes (scoped to this owner and repo)', () => {
         language: null,
         webdriver: false,
         deviceClass: null,
+        deviceClassSource: null,
+        deviceSurveyOrigin: null,
+        reportedDeviceType: null,
+        inferredDeviceClass: null,
         reportedAi: false,
         reportedTools: false,
         reportedAssistiveTech: false,
@@ -627,8 +633,12 @@ describe('the project routes (scoped to this owner and repo)', () => {
           consented: true, done: true, withdrawn: false,
           conditions: { arm: 'A' },
           routeOrder: [{ route: 'consent', timeDelta: 4000 }, { route: 'task', timeDelta: 60000 }],
-          pageData_demograph: { visit_0: { data: [{ age: 28, gender: 'Female', fluency: 'Yes', income: '50k', race: 'Asian' }] } },
-          pageData_device: { visit_0: { data: [{ device: 'Desktop', pointer: 'Mouse', ai: 'No' }] } },
+          pageMeta: {
+            demograph: { kind: 'survey', source: 'builtin', schema: 'smile:demographics@1', title: 'Demographic Survey' },
+            tech_survey: { kind: 'survey', source: 'builtin', schema: 'smile:device@1', title: 'Device Survey' },
+          },
+          pageData_demograph: { visit_0: { data: [{ age: 28, gender: 'Female', fluent_english: 'Yes', household_income: '50k', race: 'Asian' }] } },
+          pageData_tech_survey: { visit_0: { data: [{ device_type: 'Desktop Computer', pointer: 'Mouse', ai: 'No', tools: 'Yes' }] } },
         },
       },
       {
@@ -662,6 +672,15 @@ describe('the project routes (scoped to this owner and repo)', () => {
     expect(res.body.routeDurations.map((r: { route: string }) => r.route)).toEqual(['consent', 'task'])
     expect(res.body.problems).toHaveLength(1)
     expect(res.body.problems[0]).toMatchObject({ id: 'p2', oversize: true, lastError: 'too big', warningCount: 1 })
+
+    // Participant list resolves built-in device survey even under a renamed route (`tech_survey`)
+    const listRes = await browser.get(`/api/projects/${enc(pid)}/participants`)
+    const p1 = (listRes.body as Array<Record<string, unknown>>).find(r => r.id === 'p1')
+    expect(p1).toMatchObject({
+      deviceClass: 'desktop',
+      deviceClassSource: 'survey',
+      reportedTools: true,
+    })
   })
 
   it('GET /api/projects/:id/export exports smiledata JSON or CSV, deduplicates linked rows, and excludes private_data by default', async () => {

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CalendarIcon, User } from 'lucide-vue-next'
 import { reactive, computed, ref } from 'vue'
 import { cn } from '../../lib/utils'
 import useViewAPI from '../../composables/useViewAPI'
+import { SURVEY_SCHEMA_IDS } from '../../shared/survey-schemas.js'
 
 // Import and initialize Smile API
 
@@ -134,7 +135,12 @@ api.setAutofill(autofill)
  * Saves the demographic survey responses and navigates to the next step
  */
 function finish() {
-  api.recordPageData(api.persist.forminfo)
+  api.recordPageData(api.persist.forminfo, {
+    survey: true,
+    source: 'builtin',
+    schema: SURVEY_SCHEMA_IDS.DEMOGRAPHICS,
+    title: 'Demographic Survey',
+  })
   api.goNextView()
 }
 </script>

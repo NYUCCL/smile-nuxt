@@ -107,6 +107,47 @@ reloads it), each visit is kept separately:
 For tasks with many trials, `api.recordStep()` records the current trial's
 `api.stepData`. See [Steps](/coding/steps).
 
+### Recording surveys and `pageMeta`
+
+SMILE stores survey metadata separately from visit rows under `data.pageMeta[routeName]`
+so `pageData_<routeName>` always contains only `visit_N` entries:
+
+```javascript
+{
+  pageMeta: {
+    demograph: {
+      kind: 'survey',
+      source: 'builtin',
+      schema: 'smile:demographics@1',
+      title: 'Demographic Survey',
+    },
+    strategy: {
+      kind: 'survey',
+      source: 'custom',
+      title: 'Strategy Survey',
+    },
+  },
+  pageData_demograph: { visit_0: { timestamps: [...], data: [{ ... }] } },
+  pageData_strategy: { visit_0: { timestamps: [...], data: [{ ... }] } },
+}
+```
+
+- **Built-in surveys** (`DemographicSurveyView`, `DeviceSurveyView`, and
+  `TaskFeedbackSurveyView`) stamp their canonical schema ID automatically
+  (`smile:demographics@1`, `smile:device@1`, `smile:feedback@1`). Overview charts
+  and device/AI screening match built-in surveys strictly by `pageMeta[route].schema`,
+  so renaming a built-in route in `design.js` continues to work, skipping a
+  built-in survey produces no false flags, and a custom form named `device` is
+  not mistaken for the built-in device survey.
+- **Modified built-in surveys** (where fields are added or omitted relative to
+  the built-in schema) are tagged as `Modified` in the dashboard with the added
+  and omitted keys listed.
+- **Custom surveys** appear automatically in each participant's tabbed
+  **Surveys** panel when marked in either of two ways:
+  - In `design.js` route metadata: `meta: { survey: 'Strategy Survey' }` (or
+    `meta: { survey: true, surveyTitle: 'Strategy Survey' }`).
+  - Inline in `recordPageData`: `api.recordPageData(formData, { survey: true, title: 'Strategy Survey' })`.
+
 ### Deprecated methods
 
 ::: warning Deprecated
@@ -362,11 +403,16 @@ You can browse and download data directly from the **Data Dashboard** in dev mod
 (the database icon in the left rail of `/dev/`, or `:dashboard` in the command palette):
 
 - **Overview:** counts of total, consented, completed, withdrawn, and error records, plus
-  compact histograms for timing, completion duration, conditions, demographics, devices,
-  and per-route durations.
-- **Participants:** filterable participant list and inspector showing route order, trial
-  tables (`pageData_*`), save diagnostics, linked rows (`previousParticipantIds`), and
-  on-demand `private_data`.
+  compact charts for timing, completion duration, conditions, demographics, devices,
+  geographic distribution (IP geolocation with timezone fallback), feedback/quiz/withdraw
+  summaries, per-route durations, and human-detection flags.
+- **Participants:** filterable participant list (by status, device class, `Webdriver`,
+  `AI / Tools`, and `Assistive tech`) and inspector showing an Intake-style overview
+  (IP hash matches, browser/OS + browser-inferred device class, geolocation, timing,
+  browser events), a tabbed **Surveys** card (`Built-in` / `Modified` / `Custom`),
+  route order, trial tables (`pageData_*`), captured console logs, **Telemetry & Signals**
+  (pointer/click/keystroke/clipboard/attention metrics and flags), save diagnostics,
+  linked rows (`previousParticipantIds`), and on-demand `private_data`.
 - **Errors & Logs:** lists participants with save errors, `oversize`, or `smileWarnings`, plus captured browser console warnings, errors, and uncaught exceptions (including pre-consent errors).
 - **Export:** download all, completed, or consented records as `smiledata`-compatible JSON
   (`[{ id, ...data }]`) or flat CSV. `private_data` is excluded by default and requires an

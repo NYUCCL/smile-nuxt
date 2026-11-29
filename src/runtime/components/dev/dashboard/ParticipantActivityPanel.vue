@@ -335,6 +335,10 @@ function fmtPct(val) {
               <dt>Copies / chars</dt><dd>{{ features.clipboard.copyCount }} / {{ features.clipboard.copyChars }}</dd>
               <dt>Blurs / Hidden</dt><dd>{{ features.attention.blurCount }} / {{ formatDuration(features.attention.hiddenMs) }}</dd>
               <dt>Untrusted events</dt><dd>{{ features.attention.untrustedCount }}</dd>
+              <dt>Webdriver</dt>
+              <dd :class="{ 'sd-val-err': payload?.webdriver }">
+                {{ payload?.webdriver ? 'Yes (automated)' : 'No' }}
+              </dd>
             </dl>
           </div>
         </div>
@@ -629,6 +633,11 @@ function fmtPct(val) {
   font-family: var(--font-mono), ui-monospace, monospace;
   color: var(--sd-text);
   font-variant-numeric: tabular-nums;
+}
+
+.sd-dl dd.sd-val-err {
+  color: var(--sd-error);
+  font-weight: 600;
 }
 
 .sd-table-scroll {

@@ -109,16 +109,24 @@ experimental phase:
 
 ```javascript
 function finish() {
-  api.recordPageData(api.persist.forminfo)
+  api.recordPageData(api.persist.forminfo, {
+    survey: true,
+    title: 'Feedback Survey',
+  })
   api.goNextView()
 }
 ```
 
 The `recordPageData` method automatically organizes the data by route name
 (e.g., `pageData_feedback`), making it easy to locate this data during analysis.
-There is no save to call: recorded data is sent to the database by itself, and
-moving to the next view sends whatever is still unsent (see
-[When data is saved](/coding/datastorage#when-data-is-saved)).
+Passing `{ survey: true, title: '...' }` (or setting `meta: { survey: 'My Survey' }`
+on the route in `design.js`) writes `data.pageMeta[routeName]` so the Data
+Dashboard automatically displays the form in each participant's tabbed
+**Surveys** panel. Built-in survey views (`DemographicSurveyView`,
+`DeviceSurveyView`, and `TaskFeedbackSurveyView`) do this automatically with
+their built-in schemas. There is no save to call: recorded data is sent to the
+database by itself, and moving to the next view sends whatever is still unsent
+(see [When data is saved](/coding/datastorage#when-data-is-saved)).
 
 ### Development and Testing Support
 

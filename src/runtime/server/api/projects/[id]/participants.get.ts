@@ -19,9 +19,9 @@ function parseJsonColumn(raw: unknown): unknown {
 /**
  * GET /api/projects/:id/participants
  * List participants for a specific project using indexed status and diagnostic
- * columns plus SQL-aggregated console log, interaction telemetry, and compact
- * device/AI self-report fields (without parsing full participant JSON or BLOBs).
- * Requires dev auth and project scope.
+ * columns plus SQL-aggregated console log, interaction telemetry, and schema-tagged
+ * built-in device survey fields (`_meta.schema = 'smile:device@1'`, under any
+ * route name) without parsing full participant JSON or BLOBs.
  */
 export default defineEventHandler(async (event) => {
   const projectId = getRouterParam(event, 'id', { decode: true })
@@ -45,9 +45,24 @@ export default defineEventHandler(async (event) => {
         saveCount: participants.saveCount,
         oversize: participants.oversize,
         lastError: participants.lastError,
-        devicePage: sql<unknown>`json_extract(${participants.data}, '$.pageData_device')`,
-        deviceSurveyPage: sql<unknown>`json_extract(${participants.data}, '$.pageData_device_survey')`,
-        deviceLegacy: sql<unknown>`json_extract(${participants.data}, '$.deviceForm')`,
+        verifiedVisibility: sql<number | null>`json_extract(${participants.data}, '$.verifiedVisibility')`,
+        deviceSurvey: sql<unknown>`(
+          SELECT json_object(
+            'pageName', m.key,
+            'meta', json(m.value),
+            'pageData', json(json_extract(${participants.data}, '$.pageData_' || m.key))
+          )
+          FROM json_each(
+            CASE
+              WHEN json_valid(${participants.data}) AND json_type(${participants.data}, '$.pageMeta') = 'object'
+              THEN json_extract(${participants.data}, '$.pageMeta')
+              ELSE '{}'
+            END
+          ) AS m
+          WHERE json_extract(m.value, '$.kind') = 'survey'
+            AND json_extract(m.value, '$.schema') = 'smile:device@1'
+          LIMIT 1
+        )`,
       })
       .from(participants)
       .where(eq(participants.projectId, projectId!))
@@ -93,7 +108,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  return rows.map(({ devicePage, deviceSurveyPage, deviceLegacy, ...row }) => {
+  return rows.map(({ deviceSurvey, verifiedVisibility, ...row }) => {
     const counts = logByParticipant.get(row.id)
     const interactionSummary = interactionsByParticipant.get(row.id) ?? null
     const fp = fpByParticipant.get(row.id)
@@ -101,20 +116,24 @@ export default defineEventHandler(async (event) => {
     const telemetryFlags = (interactionSummary || webdriver)
       ? evaluateHumanFlags({ ...(interactionSummary ?? {}), webdriver })
       : []
+    const parsedSurvey = parseJsonColumn(deviceSurvey) as { pageName?: string, meta?: unknown, pageData?: unknown } | null
     const deviceInfo = classifyParticipantDevice(
-      {
-        pageData_device: parseJsonColumn(devicePage),
-        pageData_device_survey: parseJsonColumn(deviceSurveyPage),
-        deviceForm: parseJsonColumn(deviceLegacy),
-      },
+      parsedSurvey?.pageName && parsedSurvey.pageData
+        ? {
+            pageMeta: { [parsedSurvey.pageName]: parsedSurvey.meta },
+            [`pageData_${parsedSurvey.pageName}`]: parsedSurvey.pageData,
+          }
+        : {},
       fp?.userAgent,
     )
     return {
       ...row,
+      verifiedVisibility: verifiedVisibility === 1 || verifiedVisibility === true as unknown as number,
       consoleErrorCount: counts?.errorCount ?? 0,
       consoleWarnCount: counts?.warnCount ?? 0,
       interactionSummary,
       telemetryFlags,
+      webdriver,
       ...deviceInfo,
     }
   })

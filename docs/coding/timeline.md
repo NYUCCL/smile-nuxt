@@ -170,6 +170,13 @@ The `meta` field specifies additional optional information about the View:
   `consented` state before entering the next View. These are provided in the
   timeline to make it more obvious when consent or completion has occurred in
   your timeline.
+- It can mark a custom view as a survey so the Data Dashboard's tabbed
+  **Surveys** panel auto-detects it: `meta: { survey: 'Strategy Survey' }` (or
+  `meta: { survey: true, surveyTitle: 'Strategy Survey' }`). When the view calls
+  `api.recordPageData(...)`, SMILE records `data.pageMeta[routeName]` automatically.
+- It can disable lightweight interaction telemetry on a specific route with
+  `meta: { captureInteractions: false }` (for example, on sensitive or custom
+  high-frequency views).
 
 ::: warning IMPORTANT
 

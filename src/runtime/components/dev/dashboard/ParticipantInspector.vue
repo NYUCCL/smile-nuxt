@@ -2,16 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Lock, Trash2, Terminal, Activity, Play, FileJson, Table2, Info, Link2, RefreshCw, Workflow,
-  Globe, Monitor, Smartphone, Tablet, MapPin, Clock, UserRound, ClipboardList, Laptop, MessageSquare, MousePointerClick, FileCheck, Eye, LogOut, Sparkles, Accessibility,
+  Globe, Monitor, Smartphone, Tablet, Tv, HelpCircle, ShieldAlert, MapPin, Clock, UserRound, ClipboardList, Laptop, MessageSquare, MousePointerClick, Sparkles, Accessibility,
 } from 'lucide-vue-next'
 import RouteOrder from './RouteOrder.vue'
 import MiniBarChart from './MiniBarChart.vue'
 import ParticipantActivityPanel from './ParticipantActivityPanel.vue'
+import ParticipantProgress from './ParticipantProgress.vue'
 import {
-  buildAgentDebugPrompt, copyToClipboard, extractOrderedFormFields, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, formatDuration, formatBytes,
+  buildAgentDebugPrompt, copyToClipboard, deviceClassLabel, deviceClassTooltip, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, formatDuration, formatBytes,
   isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, summarizeBrowserEvents, participantDurationMs,
-  DEMOGRAPHIC_LABELS, DEMOGRAPHIC_ORDER, DEVICE_LABELS, DEVICE_ORDER, FEEDBACK_LABELS, FEEDBACK_ORDER,
 } from './dashboardFormat.js'
+import { SURVEY_SCHEMA_IDS, extractAllSurveys, findSurveyBySchema } from '../../../shared/survey-schemas.js'
 
 const props = defineProps({
   projectId: {
@@ -64,6 +65,7 @@ const emit = defineEmits(['select-participant', 'delete', 'update:tab', 'update:
 
 const normalizeTab = tab => (tab === 'activity' ? 'telemetry' : tab)
 const activeTab = ref(normalizeTab(props.initialTab) || 'summary')
+const activeSurveyKey = ref('')
 const jsonTarget = ref('data')
 const copied = ref(false)
 const copiedCode = ref(false)
@@ -158,6 +160,7 @@ async function loadParticipantLogs() {
 watch(() => props.record?.id, (newId) => {
   confirmDelete.value = false
   ipMatchesOpen.value = false
+  activeSurveyKey.value = ''
   privateOpen.value = false
   privateData.value = null
   privateError.value = null
@@ -255,54 +258,45 @@ const isMobileOs = computed(() => {
   return name.includes('android') || name.includes('ios')
 })
 
-const deviceFieldMap = computed(() => {
-  const m = {}
-  for (const f of orderedDeviceFields.value) m[f.key] = f.value
-  return m
+const participantSurveys = computed(() => extractAllSurveys(dataObj.value))
+const activeSurvey = computed(() => {
+  if (participantSurveys.value.length === 0) return null
+  return participantSurveys.value.find(s => s.key === activeSurveyKey.value) ?? participantSurveys.value[0]
 })
+
+const deviceSurveyMatch = computed(() => findSurveyBySchema(dataObj.value, SURVEY_SCHEMA_IDS.DEVICE))
+const deviceSurveyData = computed(() => deviceSurveyMatch.value?.latestData ?? null)
+
+const reportedDeviceType = computed(() =>
+  env.value?.reportedDeviceType || (typeof deviceSurveyData.value?.device_type === 'string' ? deviceSurveyData.value.device_type : null),
+)
+const inferredDeviceClass = computed(() => env.value?.inferredDeviceClass || null)
 
 const deviceClass = computed(() => {
   if (env.value?.deviceClass) return env.value.deviceClass
-  const raw = (deviceFieldMap.value.device_type || deviceFieldMap.value.device || '').toLowerCase()
+  const raw = (reportedDeviceType.value || '').toLowerCase()
   if (/smartphone|phone|mobile/.test(raw)) return 'mobile'
   if (/ipad|tablet/.test(raw)) return 'tablet'
   if (/desktop|laptop/.test(raw)) return 'desktop'
+  if (/television|\btv\b/.test(raw)) return 'tv'
+  if (raw) return 'other'
   return null
 })
 
+const deviceClassSource = computed(() => env.value?.deviceClassSource || (deviceClass.value ? 'survey' : null))
+const deviceBadgeInfo = computed(() => ({
+  deviceClass: deviceClass.value,
+  deviceClassSource: deviceClassSource.value,
+  reportedDeviceType: reportedDeviceType.value,
+  inferredDeviceClass: inferredDeviceClass.value,
+}))
+
 const isYes = val => typeof val === 'string' && val.trim().toLowerCase() === 'yes'
-const reportedAi = computed(() => Boolean(env.value?.reportedAi || isYes(deviceFieldMap.value.ai)))
-const reportedTools = computed(() => Boolean(env.value?.reportedTools || isYes(deviceFieldMap.value.tools)))
-const reportedAssistiveTech = computed(() => Boolean(env.value?.reportedAssistiveTech || isYes(deviceFieldMap.value.assistive_technology)))
+const reportedAi = computed(() => Boolean(env.value?.reportedAi || isYes(deviceSurveyData.value?.ai)))
+const reportedTools = computed(() => Boolean(env.value?.reportedTools || isYes(deviceSurveyData.value?.tools)))
+const reportedAssistiveTech = computed(() => Boolean(env.value?.reportedAssistiveTech || isYes(deviceSurveyData.value?.assistive_technology)))
 
 const browserEventCounts = computed(() => summarizeBrowserEvents(dataObj.value))
-const orderedDemographicFields = computed(() =>
-  extractOrderedFormFields(
-    dataObj.value,
-    ['demograph', 'demographics', 'demographic_survey'],
-    ['demographicForm', 'demographic_form', 'demographicsurvey', 'demographic_survey', 'DemographicForm'],
-    DEMOGRAPHIC_ORDER,
-    DEMOGRAPHIC_LABELS,
-  ),
-)
-const orderedDeviceFields = computed(() =>
-  extractOrderedFormFields(
-    dataObj.value,
-    ['device', 'device_survey', 'browser'],
-    ['deviceForm', 'device_form', 'DeviceForm'],
-    DEVICE_ORDER,
-    DEVICE_LABELS,
-  ),
-)
-const orderedFeedbackFields = computed(() =>
-  extractOrderedFormFields(
-    dataObj.value,
-    ['feedback', 'task_feedback'],
-    ['feedbackForm', 'feedback_form', 'FeedbackForm'],
-    FEEDBACK_ORDER,
-    FEEDBACK_LABELS,
-  ),
-)
 
 async function copyCompletionCode() {
   if (!completionCode.value) return
@@ -475,7 +469,7 @@ async function togglePrivateData() {
               v-if="deviceClass"
               class="sd-screen-pill"
               :class="deviceClass === 'mobile' ? 'is-info' : 'is-neutral'"
-              :title="`Device class: ${deviceClass}`"
+              :title="deviceClassTooltip(deviceBadgeInfo)"
             >
               <Smartphone
                 v-if="deviceClass === 'mobile'"
@@ -485,12 +479,31 @@ async function togglePrivateData() {
                 v-else-if="deviceClass === 'tablet'"
                 class="size-3"
               />
+              <Tv
+                v-else-if="deviceClass === 'tv'"
+                class="size-3"
+              />
+              <HelpCircle
+                v-else-if="deviceClass === 'other'"
+                class="size-3"
+              />
               <Monitor
                 v-else
                 class="size-3"
               />
-              <span>{{ deviceClass === 'mobile' ? 'Mobile' : deviceClass === 'tablet' ? 'Tablet' : 'Desktop' }}</span>
+              <span>{{ deviceClassLabel(deviceClass, reportedDeviceType) }}<template v-if="deviceClassSource === 'inferred'"> (inferred)</template></span>
             </span>
+
+            <button
+              v-if="env?.webdriver"
+              type="button"
+              class="sd-screen-pill is-err is-clickable"
+              title="navigator.webdriver is true — click to inspect Telemetry & Signals"
+              @click="activeTab = 'telemetry'"
+            >
+              <ShieldAlert class="size-3" />
+              <span>Webdriver</span>
+            </button>
 
             <span
               v-if="reportedAi"
@@ -519,42 +532,14 @@ async function togglePrivateData() {
               <span>Assistive tech</span>
             </span>
 
-            <div
+            <ParticipantProgress
               v-if="statusFlags"
-              class="sd-flag-strip"
-            >
-              <span
-                v-if="statusFlags.consented !== null"
-                class="sd-flag-seg"
-                :class="statusFlags.consented ? 'is-ok' : 'is-err'"
-              >
-                <FileCheck class="size-3" />
-                <span>Consented</span>
-              </span>
-              <span
-                v-if="statusFlags.done !== null"
-                class="sd-flag-seg"
-                :class="statusFlags.done ? 'is-ok' : 'is-muted'"
-              >
-                <Check class="size-3" />
-                <span>Done</span>
-              </span>
-              <span
-                v-if="statusFlags.verifiedVisibility !== null"
-                class="sd-flag-seg"
-                :class="statusFlags.verifiedVisibility ? 'is-info' : 'is-muted'"
-              >
-                <Eye class="size-3" />
-                <span>Verified</span>
-              </span>
-              <span
-                v-if="statusFlags.withdrawn"
-                class="sd-flag-seg is-warn"
-              >
-                <LogOut class="size-3" />
-                <span>Withdrawn</span>
-              </span>
-            </div>
+              size="full"
+              :consented="Boolean(statusFlags.consented)"
+              :verified="Boolean(statusFlags.verifiedVisibility)"
+              :done="Boolean(statusFlags.done)"
+              :withdrawn="Boolean(statusFlags.withdrawn)"
+            />
             <span
               v-else-if="status"
               class="sd-status-pill"
@@ -883,14 +868,22 @@ async function togglePrivateData() {
                       </span>
 
                       <span
+                        v-if="inferredDeviceClass"
+                        class="sd-ov-muted"
+                      >Inferred: {{ deviceClassLabel(inferredDeviceClass) }}</span>
+
+                      <span
                         v-if="env?.language"
                         class="sd-ov-muted"
                       >{{ env.language }}</span>
 
                       <span
                         v-if="env?.webdriver"
-                        class="sd-ov-warn"
-                      >Webdriver detected</span>
+                        class="sd-screen-pill is-err"
+                      >
+                        <ShieldAlert class="size-3" />
+                        <span>Webdriver detected</span>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1016,38 +1009,62 @@ async function togglePrivateData() {
                     />
                   </div>
                 </div>
+              </div>
 
-                <!-- Demographic Survey -->
-                <div
-                  v-if="orderedDemographicFields.length > 0"
-                  class="sd-ov-row"
-                >
-                  <ClipboardList class="sd-ov-icon" />
-                  <div class="sd-ov-body">
-                    <div class="sd-ov-subhead">
-                      Demographic Survey
-                    </div>
-                    <div class="sd-ov-kv-grid">
-                      <template
-                        v-for="field in orderedDemographicFields"
-                        :key="field.key"
-                      >
-                        <span class="sd-ov-kv-label">{{ field.label }}:</span>
-                        <span class="sd-ov-kv-val">{{ field.value }}</span>
-                      </template>
-                    </div>
-                  </div>
+              <!-- Auto-detected tabbed Surveys panel (built-in, modified, and custom surveys) -->
+              <div
+                v-if="participantSurveys.length > 0"
+                class="sd-card sd-surveys-card"
+              >
+                <div class="sd-card-title">
+                  <ClipboardList class="size-3.5 inline mr-1" />
+                  Surveys ({{ participantSurveys.length }})
                 </div>
 
-                <!-- Device Form -->
                 <div
-                  v-if="orderedDeviceFields.length > 0"
-                  class="sd-ov-row"
+                  class="sd-survey-tabs"
+                  role="tablist"
+                  aria-label="Participant surveys"
                 >
-                  <Laptop class="sd-ov-icon" />
-                  <div class="sd-ov-body">
-                    <div class="sd-ov-inline">
-                      <span class="sd-ov-subhead">Device Survey</span>
+                  <button
+                    v-for="s in participantSurveys"
+                    :key="s.key"
+                    type="button"
+                    role="tab"
+                    class="sd-survey-tab"
+                    :class="{ active: activeSurvey?.key === s.key }"
+                    :aria-selected="activeSurvey?.key === s.key"
+                    @click="activeSurveyKey = s.key"
+                  >
+                    <Laptop
+                      v-if="s.schema === SURVEY_SCHEMA_IDS.DEVICE"
+                      class="size-3"
+                    />
+                    <MessageSquare
+                      v-else-if="s.schema === SURVEY_SCHEMA_IDS.FEEDBACK"
+                      class="size-3"
+                    />
+                    <ClipboardList
+                      v-else
+                      class="size-3"
+                    />
+                    <span>{{ s.shortTitle }}</span>
+                  </button>
+                </div>
+
+                <div
+                  v-if="activeSurvey"
+                  class="sd-survey-pane"
+                >
+                  <div class="sd-survey-head">
+                    <span class="sd-ov-strong">{{ activeSurvey.title }}</span>
+                    <span class="sd-survey-route sd-mono">{{ activeSurvey.pageName }}</span>
+                    <span
+                      class="sd-origin-pill"
+                      :class="`is-${activeSurvey.origin}`"
+                      :title="activeSurvey.originDetail || (activeSurvey.origin === 'builtin' ? 'Standard SMILE built-in survey schema' : 'Custom researcher survey')"
+                    >{{ activeSurvey.origin === 'builtin' ? 'Built-in' : activeSurvey.origin === 'modified' ? 'Modified' : 'Custom' }}</span>
+                    <template v-if="activeSurvey.schema === SURVEY_SCHEMA_IDS.DEVICE">
                       <span
                         v-if="reportedAi"
                         class="sd-screen-pill is-err"
@@ -1069,36 +1086,37 @@ async function togglePrivateData() {
                         <Accessibility class="size-2.5" />
                         <span>Assistive tech</span>
                       </span>
-                    </div>
-                    <div class="sd-ov-kv-grid">
-                      <template
-                        v-for="field in orderedDeviceFields"
-                        :key="field.key"
-                      >
-                        <span class="sd-ov-kv-label">{{ field.label }}:</span>
-                        <span class="sd-ov-kv-val">{{ field.value }}</span>
-                      </template>
-                    </div>
+                    </template>
                   </div>
-                </div>
 
-                <!-- Feedback Form -->
-                <div
-                  v-if="orderedFeedbackFields.length > 0"
-                  class="sd-ov-row"
-                >
-                  <MessageSquare class="sd-ov-icon" />
-                  <div class="sd-ov-body">
-                    <div class="sd-ov-subhead">
-                      Feedback Survey
+                  <p
+                    v-if="activeSurvey.origin === 'modified' && activeSurvey.originDetail"
+                    class="sd-help"
+                  >
+                    {{ activeSurvey.originDetail }}
+                  </p>
+
+                  <div
+                    v-for="vis in activeSurvey.visits"
+                    :key="vis.key"
+                    class="sd-survey-visit"
+                  >
+                    <div
+                      v-if="activeSurvey.visits.length > 1"
+                      class="sd-survey-visit-label sd-mono"
+                    >
+                      {{ vis.key }}
                     </div>
                     <div class="sd-ov-kv-grid">
                       <template
-                        v-for="field in orderedFeedbackFields"
+                        v-for="field in vis.fields"
                         :key="field.key"
                       >
                         <span class="sd-ov-kv-label">{{ field.label }}:</span>
-                        <span class="sd-ov-kv-val is-wrap">{{ field.value }}</span>
+                        <span
+                          class="sd-ov-kv-val"
+                          :class="{ 'is-wrap': field.isLong }"
+                        >{{ field.value }}</span>
                       </template>
                     </div>
                   </div>
@@ -1732,52 +1750,6 @@ async function togglePrivateData() {
   color: var(--sd-text);
 }
 
-.sd-flag-strip {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  overflow: hidden;
-  font-size: 10px;
-}
-
-.sd-flag-seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.1rem 0.45rem;
-  font-weight: 500;
-}
-
-.sd-flag-seg + .sd-flag-seg {
-  border-left: 1px solid var(--sd-line);
-}
-
-.sd-flag-seg.is-ok {
-  background: var(--sd-ok-bg);
-  color: var(--sd-ok);
-}
-
-.sd-flag-seg.is-err {
-  background: var(--sd-error-bg);
-  color: var(--sd-error);
-}
-
-.sd-flag-seg.is-info {
-  background: var(--sd-info-bg);
-  color: var(--sd-info);
-}
-
-.sd-flag-seg.is-warn {
-  background: var(--sd-warn-bg);
-  color: var(--sd-warn);
-}
-
-.sd-flag-seg.is-muted {
-  background: var(--sd-panel-2);
-  color: var(--sd-text-muted);
-}
-
 .sd-screen-pill {
   display: inline-flex;
   align-items: center;
@@ -1810,6 +1782,14 @@ async function togglePrivateData() {
   background: var(--sd-error-bg);
   color: var(--sd-error);
   border-color: var(--sd-error-line, var(--sd-line));
+}
+
+.sd-screen-pill.is-clickable {
+  cursor: pointer;
+}
+
+.sd-screen-pill.is-clickable:hover {
+  text-decoration: underline;
 }
 
 .sd-insp-id {
@@ -2162,6 +2142,104 @@ async function togglePrivateData() {
 .sd-ov-kv-val.is-wrap {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.sd-surveys-card {
+  gap: 0.5rem;
+}
+
+.sd-survey-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--sd-line);
+  padding-bottom: 0.45rem;
+}
+
+.sd-survey-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  font-size: var(--sd-font-xs);
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-bg);
+  color: var(--sd-text-muted);
+  cursor: pointer;
+}
+
+.sd-survey-tab:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+
+.sd-survey-tab.active {
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+  border-color: var(--sd-accent);
+  font-weight: 500;
+}
+
+.sd-survey-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: var(--sd-font-xs);
+}
+
+.sd-survey-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.sd-survey-route {
+  font-size: 10px;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--sd-radius);
+  background: var(--sd-bg);
+  border: 1px solid var(--sd-line);
+  color: var(--sd-text-muted);
+}
+
+.sd-origin-pill {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--sd-radius);
+}
+
+.sd-origin-pill.is-builtin {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+.sd-origin-pill.is-modified {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-origin-pill.is-custom {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+}
+
+.sd-survey-visit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sd-survey-visit + .sd-survey-visit {
+  border-top: 1px solid var(--sd-line);
+  padding-top: 0.4rem;
+}
+
+.sd-survey-visit-label {
+  font-size: 10px;
+  color: var(--sd-text-muted);
 }
 
 .sd-callout {

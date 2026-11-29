@@ -315,15 +315,21 @@ Each conversion that loses or changes data is listed in the participant's
 record under `smileWarnings` (where, what, and how many times) and in the
 browser console, so you can see it in the data and fix the experiment.
 
-- `recordPageData(data, routeName?)`: **Recommended** - Records data organized
+- `recordPageData(data, routeNameOrOptions?)`: **Recommended** - Records data organized
   by route/page name and visit number. Data is stored in `pageData_<routeName>`
   with separate `visit_N` objects for each time the route is visited (e.g.,
   `visit_0`, `visit_1`, etc.). Each visit contains `timestamps` and `data`
-  arrays that grow with each call during that visit. If routeName is omitted,
-  uses the current route name. `data` can be any value (it is usually an
-  object) and is converted to plain JSON as described above. Returns `true`
-  when the data was recorded, and `false` only when there is no route name to
-  record it under.
+  arrays that grow with each call during that visit.
+  - Passing a string as the second argument overrides the route name (otherwise
+    the current route name is used).
+  - Passing an options object `{ routeName?, survey?, title?, schema?, source? }`
+    records survey metadata under `data.pageMeta[routeName]` when `survey` or
+    `schema` is set (`survey: true` or `survey: 'Strategy Survey'`). If the
+    current route in `design.js` sets `meta: { survey: true | 'Title' }`,
+    `recordPageData(data)` writes `data.pageMeta[routeName]` automatically.
+  - `data` can be any value (it is usually an object) and is converted to plain
+    JSON as described above. Returns `true` when the data was recorded, and
+    `false` only when there is no route name to record it under.
 
   Example stored structure:
 

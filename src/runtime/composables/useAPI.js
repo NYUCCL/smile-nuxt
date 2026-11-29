@@ -487,7 +487,7 @@ export class SmileAPI {
    * never refused, and each change is noted in `data.smileWarnings`.
    *
    * @param {*} data - The data to record for this page (usually an object)
-   * @param {string} [routeName] - Optional route name override. Uses current route if not provided
+   * @param {string | { routeName?: string, survey?: boolean | string, source?: 'builtin' | 'custom', schema?: string, title?: string }} [routeNameOrOptions] - Optional route name override or survey metadata options
    * @returns {boolean} True if data was recorded, false if there is no route to record it under
    *
    * @example
@@ -497,14 +497,23 @@ export class SmileAPI {
    * // Record data with explicit route name
    * api.recordPageData({ response: 'no' }, 'custom_page')
    *
+   * // Record a custom survey so the dashboard auto-detects it
+   * api.recordPageData({ q1: 'yes' }, { survey: true, title: 'Strategy Survey' })
+   *
    * // Data structure after multiple visits:
    * // pageData_trial: {
    * //   visit_0: { timestamps: [...], data: [...] },
    * //   visit_1: { timestamps: [...], data: [...] }
    * // }
+   * // pageMeta: {
+   * //   trial: { kind: 'survey', source: 'custom', title: 'Strategy Survey' }
+   * // }
    */
-  recordPageData(data, routeName = null) {
-    const pageName = routeName || this.currentRouteName()
+  recordPageData(data, routeNameOrOptions = null) {
+    const opts = typeof routeNameOrOptions === 'string'
+      ? { routeName: routeNameOrOptions }
+      : (routeNameOrOptions && typeof routeNameOrOptions === 'object' ? routeNameOrOptions : {})
+    const pageName = opts.routeName || this.currentRouteName()
     if (!pageName) {
       this.logStore.error('SMILE API: recordPageData() - No route name available')
       return false
@@ -522,6 +531,30 @@ export class SmileAPI {
     // Initialize pageData field if it doesn't exist
     if (!this.store.data[fieldName]) {
       this.store.data[fieldName] = {}
+    }
+
+    // Stamp survey metadata into `data.pageMeta[pageName]` (keeping `pageData_<pageName>` strictly `visit_N` objects)
+    const viewConfig = this._resolveTimelineRoute()
+    const routeSurvey = viewConfig?.meta?.survey ?? this.route?.meta?.survey
+    const routeSurveyTitle = viewConfig?.meta?.surveyTitle ?? this.route?.meta?.surveyTitle
+    const isSurvey = Boolean(opts.survey || opts.schema || (!opts.routeName && routeSurvey))
+    if (isSurvey) {
+      const schema = typeof opts.schema === 'string' && opts.schema ? opts.schema : null
+      const title = (typeof opts.title === 'string' && opts.title)
+        || (typeof opts.survey === 'string' && opts.survey)
+        || (typeof routeSurvey === 'string' && routeSurvey)
+        || (typeof routeSurveyTitle === 'string' && routeSurveyTitle)
+        || null
+      const source = opts.source || (schema ? 'builtin' : 'custom')
+      if (!this.store.data.pageMeta || typeof this.store.data.pageMeta !== 'object') {
+        this.store.data.pageMeta = {}
+      }
+      this.store.data.pageMeta[pageName] = {
+        kind: 'survey',
+        source,
+        ...(schema ? { schema } : {}),
+        ...(title ? { title } : {}),
+      }
     }
 
     // Initialize visit structure if it doesn't exist

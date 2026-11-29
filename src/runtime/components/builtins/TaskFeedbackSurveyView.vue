@@ -2,6 +2,7 @@
 import { Pencil } from 'lucide-vue-next'
 import { reactive, computed } from 'vue'
 import useViewAPI from '../../composables/useViewAPI'
+import { SURVEY_SCHEMA_IDS } from '../../shared/survey-schemas.js'
 
 // Import and initialize Smile API for navigation and data management
 // Import UI components for form elements
@@ -49,7 +50,12 @@ api.setAutofill(autofill)
  * Records form data and saves to database before proceeding
  */
 function finish() {
-  api.recordPageData(api.persist.forminfo)
+  api.recordPageData(api.persist.forminfo, {
+    survey: true,
+    source: 'builtin',
+    schema: SURVEY_SCHEMA_IDS.FEEDBACK,
+    title: 'Feedback Survey',
+  })
   api.goNextView()
 }
 </script>

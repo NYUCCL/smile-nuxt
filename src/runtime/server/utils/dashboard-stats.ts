@@ -1,6 +1,7 @@
 import type { JsonObject } from './participant-save'
 import { isJsonObject } from './participant-save'
 import { evaluateHumanFlags } from '../../core/telemetry/features.js'
+import { SURVEY_SCHEMA_IDS, findSurveyBySchema, getSurveyVisits } from '../../shared/survey-schemas.js'
 
 export interface BarItem {
   label: string
@@ -201,8 +202,14 @@ export function isPublicIp(raw: unknown): boolean {
   return false
 }
 
+export type DeviceClass = 'desktop' | 'tablet' | 'mobile' | 'tv' | 'other'
+
 export interface ParticipantDeviceFlags {
-  deviceClass: 'desktop' | 'tablet' | 'mobile' | null
+  deviceClass: DeviceClass | null
+  deviceClassSource: 'survey' | 'inferred' | null
+  deviceSurveyOrigin: 'builtin' | 'modified' | null
+  reportedDeviceType: string | null
+  inferredDeviceClass: 'desktop' | 'tablet' | 'mobile' | 'tv' | null
   reportedAi: boolean
   reportedTools: boolean
   reportedAssistiveTech: boolean
@@ -212,51 +219,69 @@ function isYesValue(raw: unknown): boolean {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'yes'
 }
 
+function inferDeviceFromUserAgent(userAgent: unknown): 'desktop' | 'tablet' | 'mobile' | 'tv' | null {
+  if (typeof userAgent !== 'string' || !userAgent) return null
+  if (/SmartTV|SMART-TV|AppleTV|CrKey|Roku|Tizen|Web0S|PlayStation|Xbox/i.test(userAgent)) return 'tv'
+  if (/iPad|Tablet|PlayBook|Silk/i.test(userAgent) || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent))) {
+    return 'tablet'
+  }
+  if (/iPhone|iPod|Mobile|Android/i.test(userAgent)) return 'mobile'
+  if (/Macintosh|Mac OS X|Windows|Linux|CrOS/i.test(userAgent)) return 'desktop'
+  return null
+}
+
 /**
- * Classifies a participant's device form factor (`desktop`, `tablet`, or
- * `mobile`) from their self-reported device survey (falling back to
- * `userAgent`) and extracts self-reported AI, tools, and assistive-technology
- * flags when present.
+ * Classifies a participant's device form factor (`desktop`, `tablet`, `mobile`,
+ * `tv`, or `other`) from their self-reported device survey while also computing
+ * an independent browser-inferred class from `userAgent`. Uninformative answers
+ * (`I'm not sure`, `I'd rather not say`) preserve `reportedDeviceType` while
+ * falling back to `inferredDeviceClass` for display/filtering.
  */
 export function classifyParticipantDevice(
   data: unknown,
   userAgent?: unknown,
 ): ParticipantDeviceFlags {
   const dataObj = isJsonObject(data) ? data : {}
-  const dev = getLatestForm(dataObj, ['device', 'device_survey', 'browser'], 'deviceForm')
+  const match = findSurveyBySchema(dataObj, SURVEY_SCHEMA_IDS.DEVICE)
+  const dev = match?.latestData ?? null
 
-  let deviceClass: 'desktop' | 'tablet' | 'mobile' | null = null
-  const rawType = typeof dev?.device_type === 'string'
-    ? dev.device_type
-    : typeof dev?.device === 'string'
-      ? dev.device
-      : typeof dev?.deviceType === 'string'
-        ? dev.deviceType
-        : ''
+  const rawType = typeof dev?.device_type === 'string' ? dev.device_type.trim() : ''
+  const reportedDeviceType = rawType || null
+  const inferredDeviceClass = inferDeviceFromUserAgent(userAgent)
 
+  let surveyClass: DeviceClass | null = null
   if (rawType) {
-    if (/smartphone|phone|mobile/i.test(rawType)) deviceClass = 'mobile'
-    else if (/ipad|tablet/i.test(rawType)) deviceClass = 'tablet'
-    else if (/desktop|laptop/i.test(rawType)) deviceClass = 'desktop'
+    if (/smartphone|phone|mobile/i.test(rawType)) surveyClass = 'mobile'
+    else if (/ipad|tablet/i.test(rawType)) surveyClass = 'tablet'
+    else if (/desktop|laptop/i.test(rawType)) surveyClass = 'desktop'
+    else if (/television|\btv\b/i.test(rawType)) surveyClass = 'tv'
+    else if (/^other$/i.test(rawType)) surveyClass = 'other'
   }
 
-  if (!deviceClass && typeof userAgent === 'string' && userAgent) {
-    if (/iPad|Tablet|PlayBook|Silk/i.test(userAgent) || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent))) {
-      deviceClass = 'tablet'
-    }
-    else if (/iPhone|iPod|Mobile|Android/i.test(userAgent)) {
-      deviceClass = 'mobile'
-    }
-    else if (/Macintosh|Mac OS X|Windows|Linux|CrOS/i.test(userAgent)) {
-      deviceClass = 'desktop'
-    }
+  let deviceClass: DeviceClass | null = null
+  let deviceClassSource: 'survey' | 'inferred' | null = null
+  if (surveyClass) {
+    deviceClass = surveyClass
+    deviceClassSource = 'survey'
+  }
+  else if (inferredDeviceClass) {
+    deviceClass = inferredDeviceClass
+    deviceClassSource = 'inferred'
+  }
+  else if (reportedDeviceType) {
+    deviceClass = 'other'
+    deviceClassSource = 'survey'
   }
 
   return {
     deviceClass,
-    reportedAi: isYesValue(dev?.ai ?? dev?.aiSelfReport),
-    reportedTools: isYesValue(dev?.tools ?? dev?.aiUsage),
-    reportedAssistiveTech: isYesValue(dev?.assistive_technology ?? dev?.assistiveTech),
+    deviceClassSource,
+    deviceSurveyOrigin: match?.origin ?? null,
+    reportedDeviceType,
+    inferredDeviceClass,
+    reportedAi: isYesValue(dev?.ai),
+    reportedTools: isYesValue(dev?.tools),
+    reportedAssistiveTech: isYesValue(dev?.assistive_technology),
   }
 }
 
@@ -339,27 +364,17 @@ function bump(map: Map<string, number>, key: unknown) {
 }
 
 /**
- * Extract the most recent form object recorded on a page (supports both
- * current `pageData_<name>.visit_N.data[...]` and legacy `<name>Form`).
+ * Finds the latest InstructionsQuiz submission across any `pageData_*` route
+ * by matching `phase === 'instructionsQuiz'`.
  */
-export function getLatestForm(data: JsonObject, pageNames: string[], legacyKey?: string): JsonObject | null {
-  for (const name of pageNames) {
-    const page = data[`pageData_${name}`]
-    if (!isJsonObject(page)) continue
-    const visits = Object.keys(page)
-      .filter(k => /^visit_\d+$/.test(k))
-      .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))
+function findInstructionsQuiz(data: JsonObject): JsonObject | null {
+  for (const [key, pageObj] of Object.entries(data)) {
+    if (!key.startsWith('pageData_') || !isJsonObject(pageObj)) continue
+    const visits = getSurveyVisits(pageObj)
     for (let i = visits.length - 1; i >= 0; i -= 1) {
-      const visit = page[visits[i]!]
-      if (!isJsonObject(visit) || !Array.isArray(visit.data)) continue
-      for (let j = visit.data.length - 1; j >= 0; j -= 1) {
-        const entry = visit.data[j]
-        if (isJsonObject(entry) && Object.keys(entry).length > 0) return entry
-      }
+      const entry = visits[i]!.data
+      if (entry.phase === 'instructionsQuiz') return entry
     }
-  }
-  if (legacyKey && isJsonObject(data[legacyKey]) && Object.keys(data[legacyKey] as JsonObject).length > 0) {
-    return data[legacyKey] as JsonObject
   }
   return null
 }
@@ -532,41 +547,40 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       }
     }
 
-    // Demographics (supports built-in DemographicSurveyView field names)
-    const demo = getLatestForm(data, ['demograph', 'demographics', 'demographic_survey'], 'demographicForm')
+    // Demographics (matched strictly by built-in schema `_meta.schema = 'smile:demographics@1'`)
+    const demo = findSurveyBySchema(data, SURVEY_SCHEMA_IDS.DEMOGRAPHICS)?.latestData ?? null
     if (demo) {
       bump(ageCounts, ageBucket(demo.age ?? demo.dob))
       bump(genderCounts, demo.gender)
-      bump(englishCounts, demo.fluent_english ?? demo.fluency ?? demo.english_fluency ?? demo.englishFluency)
-      bump(educationCounts, demo.education_level ?? demo.education)
-      bump(incomeCounts, demo.income ?? demo.household_income)
+      bump(englishCounts, demo.fluent_english)
+      bump(educationCounts, demo.education_level)
+      bump(incomeCounts, demo.household_income)
       bump(raceCounts, demo.race)
       bump(hispanicCounts, demo.hispanic)
-      bump(colorBlindCounts, demo.color_blind ?? demo.colorBlind)
+      bump(colorBlindCounts, demo.color_blind)
       bump(countryCounts, demo.country)
     }
 
     // Location & timezone
     bump(timezoneCounts, data.userTimezone)
 
-    // Device / environment (supports built-in DeviceSurveyView field names)
-    const dev = getLatestForm(data, ['device', 'device_survey'], 'deviceForm')
+    // Device survey (matched strictly by built-in schema `_meta.schema = 'smile:device@1'`)
+    const dev = findSurveyBySchema(data, SURVEY_SCHEMA_IDS.DEVICE)?.latestData ?? null
     if (dev) {
-      bump(deviceTypeCounts, dev.device_type ?? dev.device ?? dev.deviceType)
-      bump(pointerCounts, dev.pointer ?? dev.inputDevice)
+      bump(deviceTypeCounts, dev.device_type)
+      bump(pointerCounts, dev.pointer)
       bump(connectionCounts, dev.connection)
       bump(connectionQualityCounts, dev.connection_quality)
       bump(assistiveTechCounts, dev.assistive_technology)
       bump(toolsCounts, dev.tools)
-      bump(aiSelfReportCounts, dev.ai ?? dev.aiUsage ?? dev.aiSelfReport)
-      bump(osCounts, dev.os)
+      bump(aiSelfReportCounts, dev.ai)
       bump(browserCounts, dev.browser)
     }
 
     const fp = isJsonObject(priv.browserFingerprint) ? priv.browserFingerprint : null
     if (fp) {
       const parsedUa = parseUserAgent(fp.userAgent)
-      if (!dev?.os) bump(osCounts, fp.os ?? fp.platform ?? parsedUa.os)
+      bump(osCounts, fp.os ?? fp.platform ?? parsedUa.os)
       if (!dev?.browser) bump(browserCounts, fp.browser ?? parsedUa.browser)
       bump(languageCounts, fp.language)
       if (isPublicIp(fp.ip)) {
@@ -578,11 +592,11 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       }
     }
 
-    // Task feedback (TaskFeedbackSurveyView)
-    const fb = getLatestForm(data, ['feedback', 'task_feedback'], 'feedbackForm')
+    // Task feedback (matched strictly by built-in schema `_meta.schema = 'smile:feedback@1'`)
+    const fb = findSurveyBySchema(data, SURVEY_SCHEMA_IDS.FEEDBACK)?.latestData ?? null
     if (fb) {
-      bump(difficultyCounts, fb.difficulty_rating ?? fb.difficulty)
-      bump(enjoymentCounts, fb.enjoyment_rating ?? fb.enjoyment)
+      bump(difficultyCounts, fb.difficulty_rating)
+      bump(enjoymentCounts, fb.enjoyment_rating)
       if (typeof fb.feedback === 'string' && fb.feedback.trim()) {
         feedbackTexts.push({ text: fb.feedback.trim(), participantId: row.id })
       }
@@ -591,8 +605,8 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       }
     }
 
-    // Instructions quiz attempts (InstructionsQuiz)
-    const quiz = getLatestForm(data, ['quiz', 'instructions_quiz'])
+    // Instructions quiz attempts (matched by `phase === 'instructionsQuiz'` across any route)
+    const quiz = findInstructionsQuiz(data)
     if (quiz && isJsonObject(quiz.persist) && typeof quiz.persist.attempts === 'number' && quiz.persist.attempts > 0) {
       const a = quiz.persist.attempts
       bump(quizAttemptCounts, a >= 3 ? '3+ attempts' : `${a} ${a === 1 ? 'attempt' : 'attempts'}`)

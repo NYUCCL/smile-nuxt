@@ -3,13 +3,19 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   classifyParticipantDevice,
   computeProjectStats,
-  getLatestForm,
   findSupersededIds,
   recordsToCsv,
   isPublicIp,
   type ParticipantRowForStats,
 } from '../../src/runtime/server/utils/dashboard-stats'
 import { getCachedIpGeo, resolveParticipantGeolocation, resolvePublicIps } from '../../src/runtime/server/utils/ip-geo'
+import { SURVEY_SCHEMA_IDS, extractAllSurveys, findSurveyBySchema, inspectBuiltInSchema } from '../../src/runtime/shared/survey-schemas.js'
+
+const BUILTIN_META = {
+  demograph: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.DEMOGRAPHICS, title: 'Demographic Survey' },
+  device: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.DEVICE, title: 'Device Survey' },
+  feedback: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.FEEDBACK, title: 'Feedback Survey' },
+}
 
 const baseRow = (overrides: Partial<ParticipantRowForStats> = {}): ParticipantRowForStats => ({
   id: 'p1',
@@ -41,20 +47,84 @@ describe('dashboard-stats utilities', () => {
     expect(stats.problems).toEqual([])
   })
 
-  it('extracts forms from multi-visit pageData and falls back to legacy keys', () => {
-    expect(getLatestForm({
-      pageData_demograph: {
-        visit_0: { data: [{ age: 20 }] },
-        visit_1: { data: [{}, { age: 30 }] },
+  it('detects built-in, modified, custom, and renamed surveys via pageMeta without legacy route guessing', () => {
+    const fullDevice = {
+      device_type: 'Desktop Computer',
+      connection: 'Wifi',
+      connection_quality: 'Fast',
+      browser: 'Chrome',
+      pointer: 'Mouse',
+      assistive_technology: 'No',
+      tools: 'No',
+      ai: 'No',
+    }
+    const data = {
+      routeOrder: [{ route: 'tech_check' }, { route: 'strategy' }],
+      pageMeta: {
+        tech_check: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.DEVICE, title: 'Device Survey' },
+        strategy: { kind: 'survey', source: 'custom', title: 'Strategy Survey' },
+        empty_survey: { kind: 'survey', source: 'custom', title: 'Empty' },
       },
-    }, ['demograph'])).toEqual({ age: 30 })
+      pageData_tech_check: {
+        visit_0: { data: [{ ...fullDevice, device_type: 'Laptop Computer' }] },
+        visit_1: { data: [{}, fullDevice] },
+      },
+      pageData_strategy: {
+        visit_0: { data: [{ approach: 'Fast', tags: ['a', 'b'], nested: { k: 1 }, blank: '' }] },
+      },
+      pageData_empty_survey: { visit_0: { data: [] } },
+      // Untagged pageData_device must NOT be misclassified as built-in device survey
+      pageData_device: { visit_0: { data: [{ device_type: 'Smartphone', ai: 'Yes' }] } },
+    }
 
-    expect(getLatestForm({
-      pageData_demograph: { visit_0: { data: [] } },
-      demographicForm: { age: 42 },
-    }, ['demograph'], 'demographicForm')).toEqual({ age: 42 })
+    const found = findSurveyBySchema(data, SURVEY_SCHEMA_IDS.DEVICE)
+    expect(found?.pageName).toBe('tech_check')
+    expect(found?.origin).toBe('builtin')
+    expect(found?.latestData.device_type).toBe('Desktop Computer')
 
-    expect(getLatestForm({}, ['demograph'], 'demographicForm')).toBeNull()
+    const surveys = extractAllSurveys(data)
+    expect(surveys.map(s => [s.pageName, s.origin])).toEqual([
+      ['tech_check', 'builtin'],
+      ['strategy', 'custom'],
+    ])
+    expect(surveys[1]?.visits[0]?.fields.map(f => [f.label, f.value])).toEqual([
+      ['Approach', 'Fast'],
+      ['Tags', 'a, b'],
+      ['Nested', '{"k":1}'],
+    ])
+
+    // Modified built-in detection (added + omitted keys)
+    const mod = inspectBuiltInSchema({ device_type: 'Desktop Computer', extra_q: 'Yes' }, SURVEY_SCHEMA_IDS.DEVICE)
+    expect(mod.origin).toBe('modified')
+    expect(mod.addedKeys).toEqual(['extra_q'])
+    expect(mod.missingKeys).toContain('ai')
+    expect(mod.detail).toContain('Added: extra_q')
+    expect(mod.detail).toContain('Omitted:')
+
+    expect(inspectBuiltInSchema({}, 'unknown:schema').origin).toBe('modified')
+    expect(findSurveyBySchema(null, SURVEY_SCHEMA_IDS.DEVICE)).toBeNull()
+    expect(findSurveyBySchema({
+      pageMeta: {
+        missing_page: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.DEVICE },
+        empty_page: { kind: 'survey', source: 'builtin', schema: SURVEY_SCHEMA_IDS.DEVICE },
+      },
+      pageData_empty_page: { visit_0: { data: null } },
+    }, SURVEY_SCHEMA_IDS.DEVICE)).toBeNull()
+    expect(extractAllSurveys(null)).toEqual([])
+    const fallbackSurveys = extractAllSurveys({
+      pageMeta: {
+        not_a_survey: { kind: 'task' },
+        missing_data: { kind: 'survey', source: 'custom' },
+        z_custom_form: { kind: 'survey', source: 'custom' },
+        a_custom_form: { kind: 'survey', source: 'custom', schema: 'unknown:v1' },
+      },
+      pageData_z_custom_form: { visit_0: { data: [{ note: 'long\nline' }] } },
+      pageData_a_custom_form: { visit_0: { data: [{ q: 1 }] } },
+    })
+    expect(fallbackSurveys.map(s => [s.pageName, s.title])).toEqual([
+      ['a_custom_form', 'A Custom Form'],
+      ['z_custom_form', 'Z Custom Form'],
+    ])
   })
 
   it('buckets ages across all ranges, DOB strings, and non-numeric strings, and handles odd/even medians and histogram overflow', () => {
@@ -67,11 +137,15 @@ describe('dashboard-stats utilities', () => {
       startedAt: 1700000000000,
       endedAt: 1700000000000 + (i === 8 ? 900 * 60_000 : (i + 1) * 60_000), // outlier triggers overflow bin
       data: {
-        demographicForm: { age, gender: i % 2 === 0 ? 'F' : 'M' },
-        deviceForm: { os: 'Linux', browser: 'Firefox' },
+        pageMeta: {
+          demograph: BUILTIN_META.demograph,
+          device: BUILTIN_META.device,
+        },
+        pageData_demograph: { visit_0: { data: [{ age, gender: i % 2 === 0 ? 'F' : 'M' }] } },
+        pageData_device: { visit_0: { data: [{ browser: 'Firefox' }] } },
         routeOrder: [{ route: 'task', timeDelta: (i + 1) * 1000 }, { route: 'end', timeDelta: 0 }, 'bad'],
       },
-      privateData: { browserFingerprint: { os: 'IgnoredWhenDevSet', browser: 'Ignored', webdriver: i === 0 } },
+      privateData: { browserFingerprint: { os: 'Linux', browser: 'Ignored', webdriver: i === 0 } },
     }))
     // Also a row with non-object data and no startedAt/endedAt
     rows.push(baseRow({
@@ -123,6 +197,7 @@ describe('dashboard-stats utilities', () => {
       id: `ua-${i}`,
       data: {
         userTimezone: i < 2 ? 'America/New_York' : 'Europe/London',
+        pageMeta: BUILTIN_META,
         pageData_demograph: {
           visit_0: {
             data: [{
@@ -149,7 +224,7 @@ describe('dashboard-stats utilities', () => {
           visit_0: { data: [{ difficulty_rating: '2 - Somewhat Easy', enjoyment_rating: '5 - Fun', feedback: 'Great task', issues: 'None' }] },
         },
         pageData_quiz: {
-          visit_0: { data: [{ persist: { attempts: i === 0 ? 1 : i === 1 ? 2 : 4 } }] },
+          visit_0: { data: [{ phase: 'instructionsQuiz', persist: { attempts: i === 0 ? 1 : i === 1 ? 2 : 4 } }] },
         },
       },
       privateData: {
@@ -218,35 +293,84 @@ describe('dashboard-stats utilities', () => {
     expect(csv).toContain('p2,false,false,false,')
   })
 
-  it('classifies mobile/tablet/desktop devices and AI/tools/assistive self-reports from survey or userAgent', () => {
+  it('classifies mobile/tablet/desktop/tv/other devices and AI/tools/assistive self-reports from schema-tagged survey or userAgent', () => {
+    const devMeta = { device: BUILTIN_META.device }
     expect(classifyParticipantDevice({
+      pageMeta: devMeta,
       pageData_device: {
         visit_0: { data: [{ device_type: 'Smartphone', ai: 'Yes', tools: 'Yes', assistive_technology: 'Yes' }] },
       },
     })).toEqual({
       deviceClass: 'mobile',
+      deviceClassSource: 'survey',
+      deviceSurveyOrigin: 'modified',
+      reportedDeviceType: 'Smartphone',
+      inferredDeviceClass: null,
       reportedAi: true,
       reportedTools: true,
       reportedAssistiveTech: true,
     })
-    expect(classifyParticipantDevice({ deviceForm: { device: 'iPad/Tablet', tools: 'yes' } })).toEqual({
+    expect(classifyParticipantDevice({
+      pageMeta: { custom_dev_route: BUILTIN_META.device },
+      pageData_custom_dev_route: { visit_0: { data: [{ device_type: 'iPad/Tablet', tools: 'yes' }] } },
+    })).toMatchObject({
       deviceClass: 'tablet',
+      deviceClassSource: 'survey',
+      reportedDeviceType: 'iPad/Tablet',
       reportedAi: false,
       reportedTools: true,
       reportedAssistiveTech: false,
     })
-    expect(classifyParticipantDevice({ deviceForm: { deviceType: 'Laptop Computer' } })).toEqual({
-      deviceClass: 'desktop',
-      reportedAi: false,
-      reportedTools: false,
-      reportedAssistiveTech: false,
+    expect(classifyParticipantDevice({
+      pageMeta: devMeta,
+      pageData_device: { visit_0: { data: [{ device_type: 'Television' }] } },
+    }, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toMatchObject({
+      deviceClass: 'tv',
+      deviceClassSource: 'survey',
+      reportedDeviceType: 'Television',
+      inferredDeviceClass: 'desktop',
     })
+    expect(classifyParticipantDevice({
+      pageMeta: devMeta,
+      pageData_device: { visit_0: { data: [{ device_type: 'Other' }] } },
+    })).toMatchObject({
+      deviceClass: 'other',
+      deviceClassSource: 'survey',
+      reportedDeviceType: 'Other',
+    })
+    expect(classifyParticipantDevice({
+      pageMeta: devMeta,
+      pageData_device: { visit_0: { data: [{ device_type: 'I\'m not sure' }] } },
+    }, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toMatchObject({
+      deviceClass: 'desktop',
+      deviceClassSource: 'inferred',
+      reportedDeviceType: 'I\'m not sure',
+      inferredDeviceClass: 'desktop',
+    })
+    expect(classifyParticipantDevice({
+      pageMeta: devMeta,
+      pageData_device: { visit_0: { data: [{ device_type: 'I\'d rather not say' }] } },
+    })).toMatchObject({
+      deviceClass: 'other',
+      deviceClassSource: 'survey',
+      reportedDeviceType: 'I\'d rather not say',
+      inferredDeviceClass: null,
+    })
+    // Untagged pageData_device is ignored (no false device survey classification)
+    expect(classifyParticipantDevice({
+      pageData_device: { visit_0: { data: [{ device_type: 'Smartphone', ai: 'Yes' }] } },
+    }).reportedAi).toBe(false)
+    expect(classifyParticipantDevice({}, 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)').deviceClass).toBe('tv')
     expect(classifyParticipantDevice({}, 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)').deviceClass).toBe('tablet')
     expect(classifyParticipantDevice({}, 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile').deviceClass).toBe('mobile')
     expect(classifyParticipantDevice({}, 'Mozilla/5.0 (Linux; Android 14; Tab S9)').deviceClass).toBe('tablet')
     expect(classifyParticipantDevice({}, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)').deviceClass).toBe('desktop')
     expect(classifyParticipantDevice(null, '')).toEqual({
       deviceClass: null,
+      deviceClassSource: null,
+      deviceSurveyOrigin: null,
+      reportedDeviceType: null,
+      inferredDeviceClass: null,
       reportedAi: false,
       reportedTools: false,
       reportedAssistiveTech: false,
