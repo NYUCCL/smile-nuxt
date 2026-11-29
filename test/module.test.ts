@@ -267,7 +267,7 @@ describe('what the setup changes in the project\'s options', () => {
 })
 
 describe('what the setup registers', () => {
-  it('adds the six client plugins in the order they depend on each other', () => {
+  it('adds the seven client plugins in the order they depend on each other', () => {
     run()
     expect(vi.mocked(kit.addPlugin).mock.calls.map(call => call[0])).toEqual([
       resolve(SRC, 'runtime/plugins/store-sync.client'),
@@ -276,6 +276,7 @@ describe('what the setup registers', () => {
       resolve(SRC, 'runtime/plugins/timeline.client'),
       resolve(SRC, 'runtime/plugins/preload.client'),
       resolve(SRC, 'runtime/plugins/console-capture.client'),
+      resolve(SRC, 'runtime/plugins/interaction-tracker.client'),
     ])
   })
 

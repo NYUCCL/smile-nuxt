@@ -44,7 +44,10 @@ const hasTimingData = computed(() =>
           />
         </div>
         <div class="sd-subway-body">
-          <div class="sd-subway-name">
+          <div
+            class="sd-subway-name"
+            :title="step.route"
+          >
             {{ step.route }}
           </div>
           <div

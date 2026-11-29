@@ -30,6 +30,10 @@ const props = defineProps({
     type: Number,
     default: 96,
   },
+  width: {
+    type: Number,
+    default: 0,
+  },
   showAxis: {
     type: Boolean,
     default: true,
@@ -54,16 +58,11 @@ const hasData = computed(() => Array.isArray(props.data) && props.data.length > 
 const allZeros = computed(() => hasData.value && props.data.every(d => (d?.value ?? 0) === 0))
 const maxValue = computed(() => (hasData.value ? Math.max(...props.data.map(d => Number(d?.value) || 0), 1) : 1))
 
-// Size vertical bar slots so adjacent visible x-axis tick labels never collide
+// Consistent slot width and thin 4px bars matching intake's MiniBarChart
 const slotWidth = computed(() => {
-  if (!hasData.value) return 14
-  const step = Math.max(1, props.tickInterval)
-  let maxTickChars = 1
-  for (let i = 0; i < props.data.length; i += step) {
-    maxTickChars = Math.max(maxTickChars, String(props.data[i]?.label ?? '').length)
-  }
-  const neededPerTick = maxTickChars * 7 + 10
-  return Math.max(12, Math.ceil(neededPerTick / step))
+  if (!hasData.value) return 12
+  if (props.width > 0) return Math.max(8, Math.floor(props.width / Math.max(props.data.length, 6)))
+  return 12
 })
 
 // SVG geometry for vertical bar charts (SVG covers the plot area; axis sits below)
@@ -71,28 +70,31 @@ const axisHeight = computed(() => (props.showAxis ? 18 : 0))
 const plotTop = 4
 const svgHeight = computed(() => Math.max(28, props.height - axisHeight.value))
 const plotHeight = computed(() => Math.max(20, svgHeight.value - plotTop))
-const viewWidth = computed(() => Math.max(props.data.length * slotWidth.value, 72))
+const viewWidth = computed(() => (props.width > 0 ? props.width : Math.max(props.data.length * slotWidth.value, 84)))
 
 const bars = computed(() => {
   const max = maxValue.value
   const h = plotHeight.value
   const sw = slotWidth.value
-  const barW = Math.min(10, Math.max(4, Math.floor(sw * 0.45)))
+  const barW = 4
   const step = Math.max(1, props.tickInterval)
+  const contentW = props.data.length * sw
+  const offsetX = Math.max(0, (viewWidth.value - contentW) / 2)
   return props.data.map((item, idx) => {
     const val = Number(item?.value) || 0
     const rawH = val > 0 ? Math.max(2, (val / max) * h) : 1
-    const x = idx * sw + (sw - barW) / 2
+    const x = offsetX + idx * sw + (sw - barW) / 2
     const y = plotTop + (h - rawH)
     return {
       idx,
       label: String(item?.label ?? ''),
       value: val,
+      hitX: offsetX + idx * sw,
       x,
       y,
       barW,
       barH: rawH,
-      leftPct: ((idx + 0.5) / props.data.length) * 100,
+      leftPct: ((offsetX + (idx + 0.5) * sw) / viewWidth.value) * 100,
       showTick: idx % step === 0,
     }
   })
@@ -144,7 +146,7 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
           >
             <!-- Invisible hit zone for easy hovering -->
             <rect
-              :x="bar.idx * slotWidth"
+              :x="bar.hitX"
               y="0"
               :width="slotWidth"
               :height="svgHeight"
@@ -228,7 +230,7 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
   background: var(--sd-panel);
   border: 1px solid var(--sd-line);
   border-radius: var(--sd-radius);
-  padding: 0.6rem 0.75rem;
+  padding: 0.48rem 0.65rem;
 }
 
 .sd-minibar-card.is-empty {
@@ -240,8 +242,8 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.45rem;
-  min-height: 16px;
+  margin-bottom: 0.32rem;
+  min-height: 15px;
 }
 
 .sd-minibar-title {
@@ -293,24 +295,24 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
 
 .sd-minibar-hlist {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(72px, 1fr) auto;
+  grid-template-columns: 6.75rem minmax(64px, 1fr) 1.6rem;
   align-items: center;
-  column-gap: 0.6rem;
-  row-gap: 0.35rem;
+  column-gap: 0.45rem;
+  row-gap: 0.24rem;
 }
 
 .sd-minibar-hlabel {
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
   text-align: right;
-  max-width: 11rem;
+  max-width: 6.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .sd-minibar-htrack {
-  height: 5px;
+  height: 4px;
   background: var(--sd-panel-2);
   border-radius: 999px;
   overflow: hidden;

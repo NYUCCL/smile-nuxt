@@ -17,6 +17,49 @@ export function formatDate(value) {
 }
 
 /**
+ * Format a timestamp in a specific IANA timezone, falling back to local locale
+ * formatting if no valid timezone is provided.
+ * @param {string | number | null | undefined} value - Raw timestamp
+ * @param {string | null | undefined} timezone - IANA timezone string
+ * @returns {string} Formatted date/time or an em dash
+ */
+export function formatDateInTimezone(value, timezone) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
+  if (timezone) {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: timezone,
+      }).format(d)
+    }
+    catch {
+      // Invalid timezone string — fall back to local formatting
+    }
+  }
+  return d.toLocaleString()
+}
+
+/**
+ * Format a JS Date.getTimezoneOffset() value (minutes west of UTC) as e.g. "UTC-5" or "UTC+5:30".
+ * @param {number | null | undefined} offsetMinutes - Offset in minutes
+ * @returns {string} Formatted UTC offset or empty string
+ */
+export function formatUtcOffset(offsetMinutes) {
+  if (typeof offsetMinutes !== 'number' || !Number.isFinite(offsetMinutes)) return ''
+  const sign = offsetMinutes <= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMinutes)
+  const hrs = Math.floor(abs / 60)
+  const mins = abs % 60
+  return mins > 0 ? `UTC${sign}${hrs}:${String(mins).padStart(2, '0')}` : `UTC${sign}${hrs}`
+}
+
+/**
  * Parse a timestamp to epoch milliseconds (0 if empty/invalid).
  * @param {string | number | null | undefined} value - Raw timestamp
  * @returns {number} Epoch milliseconds
@@ -299,4 +342,179 @@ export function buildAgentDebugPrompt(ctx = {}) {
     'Inspect the relevant view components, `design.js`, and SMILE runtime code for the routes and messages above to identify the cause.',
   )
   return lines.join('\n')
+}
+
+export const DEMOGRAPHIC_LABELS = {
+  gender: 'Gender',
+  dob: 'Date of Birth',
+  age: 'Age',
+  country: 'Country',
+  zipcode: 'ZIP Code',
+  race: 'Race/Ethnicity',
+  hispanic: 'Hispanic/Latino',
+  education_level: 'Education',
+  education: 'Education',
+  household_income: 'Household Income',
+  income: 'Household Income',
+  fluent_english: 'Fluent in English',
+  normal_vision: 'Normal Vision',
+  color_blind: 'Color Blind',
+  learning_disability: 'Learning Disability',
+  neurodevelopmental_disorder: 'Neurodevelopmental Disorder',
+  psychiatric_disorder: 'Psychiatric Disorder',
+}
+
+export const DEMOGRAPHIC_ORDER = [
+  'gender',
+  'dob',
+  'age',
+  'country',
+  'zipcode',
+  'race',
+  'hispanic',
+  'education_level',
+  'education',
+  'household_income',
+  'income',
+  'fluent_english',
+  'normal_vision',
+  'color_blind',
+  'learning_disability',
+  'neurodevelopmental_disorder',
+  'psychiatric_disorder',
+]
+
+export const DEVICE_LABELS = {
+  device_type: 'Device',
+  device: 'Device',
+  browser: 'Browser',
+  os: 'OS',
+  pointer: 'Pointer',
+  connection: 'Connection',
+  connection_quality: 'Connection Quality',
+  assistive_technology: 'Assistive Technology',
+  tools: 'Tools',
+  ai: 'AI Usage',
+}
+
+export const DEVICE_ORDER = [
+  'device_type',
+  'device',
+  'browser',
+  'os',
+  'pointer',
+  'connection',
+  'connection_quality',
+  'assistive_technology',
+  'tools',
+  'ai',
+]
+
+export const FEEDBACK_LABELS = {
+  difficulty_rating: 'Difficulty',
+  difficulty: 'Difficulty',
+  enjoyment_rating: 'Enjoyment',
+  enjoyment: 'Enjoyment',
+  feedback: 'Feedback',
+  issues: 'Issues',
+}
+
+export const FEEDBACK_ORDER = [
+  'difficulty_rating',
+  'difficulty',
+  'enjoyment_rating',
+  'enjoyment',
+  'feedback',
+  'issues',
+]
+
+function findLatestFormRecord(dataObj, pageNames, legacyKeys) {
+  if (!dataObj || typeof dataObj !== 'object') return null
+  for (const name of pageNames) {
+    const page = dataObj[`pageData_${name}`]
+    if (!page || typeof page !== 'object') continue
+    const visits = Object.keys(page)
+      .filter(k => /^visit_\d+$/.test(k))
+      .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))
+    for (let i = visits.length - 1; i >= 0; i -= 1) {
+      const visit = page[visits[i]]
+      if (!Array.isArray(visit?.data)) continue
+      for (let j = visit.data.length - 1; j >= 0; j -= 1) {
+        const entry = visit.data[j]
+        if (entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length > 0) {
+          return entry
+        }
+      }
+    }
+  }
+  for (const key of legacyKeys) {
+    const legacy = dataObj[key]
+    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy) && Object.keys(legacy).length > 0) {
+      return legacy
+    }
+  }
+  return null
+}
+
+function formatFormValue(val) {
+  if (Array.isArray(val)) return val.join(', ')
+  if (typeof val === 'object') return JSON.stringify(val)
+  return String(val)
+}
+
+function titleizeKey(key) {
+  return key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+}
+
+/**
+ * Extracts ordered `{ key, label, value }` rows from a participant's survey
+ * page (`pageData_<name>` or legacy top-level form key).
+ * @param {Record<string, unknown> | null | undefined} dataObj - Participant data object
+ * @param {string[]} pageNames - Candidate `pageData_<name>` suffixes
+ * @param {string[]} legacyKeys - Candidate legacy top-level form keys
+ * @param {string[]} fieldOrder - Preferred display order of field keys
+ * @param {Record<string, string>} labels - Friendly label map
+ * @returns {Array<{ key: string, label: string, value: string }>} Ordered field entries
+ */
+export function extractOrderedFormFields(dataObj, pageNames, legacyKeys, fieldOrder, labels) {
+  const form = findLatestFormRecord(dataObj, pageNames, legacyKeys)
+  if (!form) return []
+  const seen = new Set()
+  const out = []
+  const pushKey = (key) => {
+    const raw = form[key]
+    if (raw === undefined || raw === null || raw === '') return
+    seen.add(key)
+    out.push({
+      key,
+      label: labels[key] || titleizeKey(key),
+      value: formatFormValue(raw),
+    })
+  }
+  for (const key of fieldOrder) {
+    if (Object.prototype.hasOwnProperty.call(form, key)) pushKey(key)
+  }
+  for (const key of Object.keys(form)) {
+    if (!seen.has(key)) pushKey(key)
+  }
+  return out
+}
+
+/**
+ * Aggregates `browserData` event types into sorted `{ label, value }` bars
+ * for `MiniBarChart`.
+ * @param {Record<string, unknown> | null | undefined} dataObj - Participant data object
+ * @returns {Array<{ label: string, value: number }>} Sorted event counts
+ */
+export function summarizeBrowserEvents(dataObj) {
+  const list = dataObj?.browserData || dataObj?.browser_data
+  if (!Array.isArray(list) || list.length === 0) return []
+  const counts = new Map()
+  for (const ev of list) {
+    const type = ev?.event_type || ev?.eventType || 'unknown'
+    counts.set(type, (counts.get(type) || 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
 }

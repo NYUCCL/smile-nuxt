@@ -106,6 +106,7 @@ export const interactionChunks = sqliteTable('interaction_chunks', {
   centerClickCount: integer('center_click_count').notNull().default(0),
   keyCount: integer('key_count').notNull().default(0),
   pasteCount: integer('paste_count').notNull().default(0),
+  copyCount: integer('copy_count').notNull().default(0),
   untrustedCount: integer('untrusted_count').notNull().default(0),
   blurCount: integer('blur_count').notNull().default(0),
   hiddenMs: integer('hidden_ms').notNull().default(0),

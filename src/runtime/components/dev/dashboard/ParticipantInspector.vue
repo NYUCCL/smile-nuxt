@@ -1,12 +1,16 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import {
-  AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Lock, Trash2, Terminal, Activity, FileJson, Table2, Info, Link2, RefreshCw,
+  AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Lock, Trash2, Terminal, Activity, Play, FileJson, Table2, Info, Link2, RefreshCw, Workflow,
+  Globe, Monitor, Smartphone, Tablet, MapPin, Clock, UserRound, ClipboardList, Laptop, MessageSquare, MousePointerClick, FileCheck, Eye, LogOut, Sparkles, Accessibility,
 } from 'lucide-vue-next'
 import RouteOrder from './RouteOrder.vue'
+import MiniBarChart from './MiniBarChart.vue'
+import ParticipantActivityPanel from './ParticipantActivityPanel.vue'
 import {
-  buildAgentDebugPrompt, copyToClipboard, extractQuizRows, formatDate, formatDuration, formatBytes,
-  isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, participantDurationMs,
+  buildAgentDebugPrompt, copyToClipboard, extractOrderedFormFields, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, formatDuration, formatBytes,
+  isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, summarizeBrowserEvents, participantDurationMs,
+  DEMOGRAPHIC_LABELS, DEMOGRAPHIC_ORDER, DEVICE_LABELS, DEVICE_ORDER, FEEDBACK_LABELS, FEEDBACK_ORDER,
 } from './dashboardFormat.js'
 
 const props = defineProps({
@@ -25,6 +29,14 @@ const props = defineProps({
   record: {
     type: Object,
     default: null,
+  },
+  interactionSummary: {
+    type: Object,
+    default: null,
+  },
+  telemetryFlags: {
+    type: Array,
+    default: () => [],
   },
   loading: {
     type: Boolean,
@@ -50,10 +62,13 @@ const props = defineProps({
 
 const emit = defineEmits(['select-participant', 'delete', 'update:tab', 'update:page'])
 
-const activeTab = ref(props.initialTab || 'summary')
+const normalizeTab = tab => (tab === 'activity' ? 'telemetry' : tab)
+const activeTab = ref(normalizeTab(props.initialTab) || 'summary')
 const jsonTarget = ref('data')
 const copied = ref(false)
+const copiedCode = ref(false)
 const confirmDelete = ref(false)
+const ipMatchesOpen = ref(false)
 
 // On-demand private_data state (never loaded until requested)
 const privateOpen = ref(false)
@@ -142,6 +157,7 @@ async function loadParticipantLogs() {
 
 watch(() => props.record?.id, (newId) => {
   confirmDelete.value = false
+  ipMatchesOpen.value = false
   privateOpen.value = false
   privateData.value = null
   privateError.value = null
@@ -149,12 +165,12 @@ watch(() => props.record?.id, (newId) => {
   logsError.value = null
   jsonTarget.value = 'data'
   selectedPage.value = props.initialPage || null
-  if (props.initialTab) activeTab.value = props.initialTab
+  if (props.initialTab) activeTab.value = normalizeTab(props.initialTab)
   if (newId && activeTab.value === 'logs') loadParticipantLogs()
 })
 
 watch(() => props.initialTab, (tab) => {
-  if (tab) activeTab.value = tab
+  if (tab) activeTab.value = normalizeTab(tab)
 })
 
 watch(() => props.initialPage, (page) => {
@@ -212,6 +228,91 @@ const dataObj = computed(() => {
 
 const status = computed(() => (props.record ? participantStatus(props.record) : null))
 const durationMs = computed(() => (props.record ? participantDurationMs(props.record) : null))
+const env = computed(() => props.record?.environment ?? null)
+const recruitmentService = computed(() => props.record?.recruitmentService || dataObj.value?.recruitmentService || '')
+const completionCode = computed(() => dataObj.value?.completionCode || '')
+const seedId = computed(() => dataObj.value?.seedID || '')
+const userTimezone = computed(() => dataObj.value?.userTimezone || env.value?.geolocation?.timezone || '')
+const utcOffsetLabel = computed(() => formatUtcOffset(dataObj.value?.userTimezoneOffset))
+const startTimeValue = computed(() => props.record?.startedAt ?? dataObj.value?.starttime ?? null)
+const endTimeValue = computed(() => props.record?.endedAt ?? dataObj.value?.endtime ?? null)
+
+const statusFlags = computed(() => {
+  const r = props.record
+  const d = dataObj.value
+  if (!r) return null
+  const verified = d?.verifiedVisibility ?? d?.verified_visibility ?? null
+  return {
+    consented: r.consented ?? d?.consented ?? null,
+    done: r.done ?? d?.done ?? null,
+    verifiedVisibility: typeof verified === 'boolean' ? verified : null,
+    withdrawn: Boolean(r.withdrawn ?? d?.withdrawn),
+  }
+})
+
+const isMobileOs = computed(() => {
+  const name = (env.value?.os?.name || '').toLowerCase()
+  return name.includes('android') || name.includes('ios')
+})
+
+const deviceFieldMap = computed(() => {
+  const m = {}
+  for (const f of orderedDeviceFields.value) m[f.key] = f.value
+  return m
+})
+
+const deviceClass = computed(() => {
+  if (env.value?.deviceClass) return env.value.deviceClass
+  const raw = (deviceFieldMap.value.device_type || deviceFieldMap.value.device || '').toLowerCase()
+  if (/smartphone|phone|mobile/.test(raw)) return 'mobile'
+  if (/ipad|tablet/.test(raw)) return 'tablet'
+  if (/desktop|laptop/.test(raw)) return 'desktop'
+  return null
+})
+
+const isYes = val => typeof val === 'string' && val.trim().toLowerCase() === 'yes'
+const reportedAi = computed(() => Boolean(env.value?.reportedAi || isYes(deviceFieldMap.value.ai)))
+const reportedTools = computed(() => Boolean(env.value?.reportedTools || isYes(deviceFieldMap.value.tools)))
+const reportedAssistiveTech = computed(() => Boolean(env.value?.reportedAssistiveTech || isYes(deviceFieldMap.value.assistive_technology)))
+
+const browserEventCounts = computed(() => summarizeBrowserEvents(dataObj.value))
+const orderedDemographicFields = computed(() =>
+  extractOrderedFormFields(
+    dataObj.value,
+    ['demograph', 'demographics', 'demographic_survey'],
+    ['demographicForm', 'demographic_form', 'demographicsurvey', 'demographic_survey', 'DemographicForm'],
+    DEMOGRAPHIC_ORDER,
+    DEMOGRAPHIC_LABELS,
+  ),
+)
+const orderedDeviceFields = computed(() =>
+  extractOrderedFormFields(
+    dataObj.value,
+    ['device', 'device_survey', 'browser'],
+    ['deviceForm', 'device_form', 'DeviceForm'],
+    DEVICE_ORDER,
+    DEVICE_LABELS,
+  ),
+)
+const orderedFeedbackFields = computed(() =>
+  extractOrderedFormFields(
+    dataObj.value,
+    ['feedback', 'task_feedback'],
+    ['feedbackForm', 'feedback_form', 'FeedbackForm'],
+    FEEDBACK_ORDER,
+    FEEDBACK_LABELS,
+  ),
+)
+
+async function copyCompletionCode() {
+  if (!completionCode.value) return
+  if (await copyToClipboard(completionCode.value)) {
+    copiedCode.value = true
+    setTimeout(() => {
+      copiedCode.value = false
+    }, 1500)
+  }
+}
 
 const conditions = computed(() => {
   const c = dataObj.value?.conditions
@@ -273,18 +374,6 @@ function formatCell(val) {
 }
 
 const browserEvents = computed(() => (Array.isArray(dataObj.value?.browserData) ? dataObj.value.browserData : []))
-
-const browserEventCounts = computed(() => {
-  const counts = { blur: 0, focus: 0, resize: 0, other: 0 }
-  for (const ev of browserEvents.value) {
-    const t = String(ev?.event_type ?? ev?.type ?? '').toLowerCase()
-    if (t.includes('blur')) counts.blur += 1
-    else if (t.includes('focus')) counts.focus += 1
-    else if (t.includes('resize')) counts.resize += 1
-    else counts.other += 1
-  }
-  return counts
-})
 
 const prettyJson = computed(() => {
   if (!props.record) return ''
@@ -349,35 +438,129 @@ async function togglePrivateData() {
     <template v-else>
       <!-- Participant header -->
       <div class="sd-insp-header">
-        <div class="sd-insp-id-row">
-          <span
-            class="sd-mono sd-insp-id"
-            :title="record.id"
-          >{{ record.id }}</span>
-          <button
-            type="button"
-            class="sd-icon-sm"
-            title="Copy participant ID"
-            @click="copyText(record.id)"
-          >
-            <Check
-              v-if="copied"
-              class="size-3.5"
-            />
-            <Copy
-              v-else
-              class="size-3.5"
-            />
-          </button>
-          <span
-            v-if="status"
-            class="sd-status-pill"
-            :class="`is-${status}`"
-          >{{ statusLabel(status) }}</span>
-          <span
-            v-if="record.oversize || record.lastError"
-            class="sd-status-pill is-error"
-          >Save error</span>
+        <div class="sd-insp-head-left">
+          <div class="sd-insp-id-row">
+            <span
+              class="sd-mono sd-insp-id"
+              :title="record.id"
+            >{{ record.id }}</span>
+            <button
+              type="button"
+              class="sd-icon-sm"
+              title="Copy participant ID"
+              @click="copyText(record.id)"
+            >
+              <Check
+                v-if="copied"
+                class="size-3.5"
+              />
+              <Copy
+                v-else
+                class="size-3.5"
+              />
+            </button>
+            <span
+              v-if="record.oversize || record.lastError"
+              class="sd-status-pill is-error"
+            >Save error</span>
+          </div>
+
+          <div class="sd-insp-badge-row">
+            <span
+              v-if="recruitmentService"
+              class="sd-recruit-pill"
+            >{{ recruitmentService }}</span>
+
+            <span
+              v-if="deviceClass"
+              class="sd-screen-pill"
+              :class="deviceClass === 'mobile' ? 'is-info' : 'is-neutral'"
+              :title="`Device class: ${deviceClass}`"
+            >
+              <Smartphone
+                v-if="deviceClass === 'mobile'"
+                class="size-3"
+              />
+              <Tablet
+                v-else-if="deviceClass === 'tablet'"
+                class="size-3"
+              />
+              <Monitor
+                v-else
+                class="size-3"
+              />
+              <span>{{ deviceClass === 'mobile' ? 'Mobile' : deviceClass === 'tablet' ? 'Tablet' : 'Desktop' }}</span>
+            </span>
+
+            <span
+              v-if="reportedAi"
+              class="sd-screen-pill is-err"
+              title="Participant self-reported as AI in device survey"
+            >
+              <Sparkles class="size-3" />
+              <span>AI use</span>
+            </span>
+
+            <span
+              v-if="reportedTools"
+              class="sd-screen-pill is-warn"
+              title="Participant reported using AI or external tools in device survey"
+            >
+              <Sparkles class="size-3" />
+              <span>Tool use</span>
+            </span>
+
+            <span
+              v-if="reportedAssistiveTech"
+              class="sd-screen-pill is-info"
+              title="Participant reported using assistive technology in device survey"
+            >
+              <Accessibility class="size-3" />
+              <span>Assistive tech</span>
+            </span>
+
+            <div
+              v-if="statusFlags"
+              class="sd-flag-strip"
+            >
+              <span
+                v-if="statusFlags.consented !== null"
+                class="sd-flag-seg"
+                :class="statusFlags.consented ? 'is-ok' : 'is-err'"
+              >
+                <FileCheck class="size-3" />
+                <span>Consented</span>
+              </span>
+              <span
+                v-if="statusFlags.done !== null"
+                class="sd-flag-seg"
+                :class="statusFlags.done ? 'is-ok' : 'is-muted'"
+              >
+                <Check class="size-3" />
+                <span>Done</span>
+              </span>
+              <span
+                v-if="statusFlags.verifiedVisibility !== null"
+                class="sd-flag-seg"
+                :class="statusFlags.verifiedVisibility ? 'is-info' : 'is-muted'"
+              >
+                <Eye class="size-3" />
+                <span>Verified</span>
+              </span>
+              <span
+                v-if="statusFlags.withdrawn"
+                class="sd-flag-seg is-warn"
+              >
+                <LogOut class="size-3" />
+                <span>Withdrawn</span>
+              </span>
+            </div>
+            <span
+              v-else-if="status"
+              class="sd-status-pill"
+              :class="`is-${status}`"
+            >{{ statusLabel(status) }}</span>
+          </div>
         </div>
 
         <div class="sd-insp-actions">
@@ -445,11 +628,25 @@ async function togglePrivateData() {
         <button
           type="button"
           class="sd-tab"
-          :data-state="activeTab === 'activity' ? 'active' : 'inactive'"
-          @click="activeTab = 'activity'"
+          :data-state="activeTab === 'telemetry' ? 'active' : 'inactive'"
+          @click="activeTab = 'telemetry'"
         >
           <Activity />
-          <span>Activity &amp; Playback</span>
+          <span>Telemetry &amp; Signals</span>
+          <span
+            v-if="telemetryFlags.length > 0"
+            class="sd-tab-pill"
+            :class="telemetryFlags.some(f => f.severity === 'high') ? 'is-error' : 'is-warn'"
+          >{{ telemetryFlags.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="sd-tab"
+          :data-state="activeTab === 'playback' ? 'active' : 'inactive'"
+          @click="activeTab = 'playback'"
+        >
+          <Play />
+          <span>Playback</span>
         </button>
         <button
           type="button"
@@ -467,7 +664,7 @@ async function togglePrivateData() {
         <!-- Summary tab -->
         <div
           v-if="activeTab === 'summary'"
-          class="sd-insp-panel"
+          class="sd-insp-panel sd-insp-summary"
         >
           <!-- Save error / warning callout -->
           <div
@@ -509,132 +706,525 @@ async function togglePrivateData() {
             </div>
           </div>
 
-          <!-- Metadata grid -->
-          <div class="sd-meta-grid">
-            <div class="sd-meta-item">
-              <span class="sd-label">Service</span>
-              <span class="sd-meta-val">{{ record.recruitmentService || dataObj?.recruitmentService || '—' }}</span>
-            </div>
-            <div class="sd-meta-item">
-              <span class="sd-label">Duration</span>
-              <span class="sd-meta-val">{{ formatDuration(durationMs) }}</span>
-            </div>
-            <div class="sd-meta-item">
-              <span class="sd-label">Saves / Rev</span>
-              <span class="sd-meta-val sd-mono">{{ record.saveCount ?? '—' }} / r{{ record.rev ?? 0 }}</span>
-            </div>
-            <div class="sd-meta-item">
-              <span class="sd-label">Record size</span>
-              <span class="sd-meta-val sd-mono">{{ formatBytes(record.dataBytes) }}</span>
-            </div>
-            <div class="sd-meta-item">
-              <span class="sd-label">Created</span>
-              <span class="sd-meta-val">{{ formatDate(record.createdAt) }}</span>
-            </div>
-            <div class="sd-meta-item">
-              <span class="sd-label">Updated</span>
-              <span class="sd-meta-val">{{ formatDate(record.updatedAt) }}</span>
-            </div>
-          </div>
+          <!-- Details at the left, the route order in a narrow column at the right -->
+          <div class="sd-summary-cols">
+            <div class="sd-summary-main">
+              <!-- Intake-style stacked overview sheet -->
+              <div class="sd-ov-sheet">
+                <div class="sd-card-title sd-ov-sheet-title">
+                  <Info class="size-3.5 inline mr-1" />
+                  Participant Overview
+                </div>
 
-          <!-- Conditions -->
-          <div
-            v-if="conditions.length > 0"
-            class="sd-card"
-          >
-            <div class="sd-card-title">
-              Conditions
-            </div>
-            <div class="sd-chip-row">
-              <span
-                v-for="[k, v] in conditions"
-                :key="k"
-                class="sd-chip"
-              >
-                <span class="sd-label">{{ k }}:</span>
-                <span class="sd-mono">{{ v }}</span>
-              </span>
-            </div>
-          </div>
+                <!-- Identity, IP hash, completion code, record stats, conditions, linked rows -->
+                <div class="sd-ov-row">
+                  <UserRound class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div
+                      v-if="env?.ipHash"
+                      class="sd-ov-inline"
+                    >
+                      <span>IP: <span class="sd-mono">{{ env.ipHash.slice(0, 16) }}…</span></span>
+                      <button
+                        v-if="env.ipMatches?.length > 0"
+                        type="button"
+                        class="sd-match-pill"
+                        @click="ipMatchesOpen = !ipMatchesOpen"
+                      >
+                        <span>{{ env.ipMatchCount }} records</span>
+                        <ChevronDown class="size-3" />
+                      </button>
+                      <span
+                        v-else-if="env.ipMatchCount > 0"
+                        class="sd-match-pill is-static"
+                      >1 record</span>
+                    </div>
+                    <div
+                      v-else
+                      class="sd-ov-muted"
+                    >
+                      IP: Not available
+                    </div>
 
-          <!-- Linked rows -->
-          <div
-            v-if="previousIds.length > 0"
-            class="sd-card"
-          >
-            <div class="sd-card-title">
-              <Link2 class="size-3.5 inline mr-1" />
-              Linked previous rows
-            </div>
-            <p class="sd-help">
-              This participant continued from an earlier row after a token refusal.
-            </p>
-            <div class="sd-chip-row">
-              <button
-                v-for="pid in previousIds"
-                :key="pid"
-                type="button"
-                class="sd-link-chip"
-                @click="emit('select-participant', pid)"
-              >
-                {{ pid }}
-              </button>
-            </div>
-          </div>
+                    <div
+                      v-if="ipMatchesOpen && env?.ipMatches?.length > 0"
+                      class="sd-match-list"
+                    >
+                      <div class="sd-match-item is-current">
+                        <span class="sd-mono">{{ record.id }}</span>
+                        <span class="sd-ov-muted">(this)</span>
+                      </div>
+                      <button
+                        v-for="m in env.ipMatches"
+                        :key="m.id"
+                        type="button"
+                        class="sd-match-item is-link"
+                        @click="emit('select-participant', m.id)"
+                      >
+                        <span class="sd-mono">{{ m.id }}</span>
+                        <Check
+                          v-if="m.done"
+                          class="size-3 sd-ok-icon"
+                        />
+                      </button>
+                    </div>
 
-          <!-- Route Order -->
-          <div class="sd-card">
-            <div class="sd-card-title">
-              Route Order
-            </div>
-            <RouteOrder :route-order="dataObj?.routeOrder" />
-          </div>
+                    <div
+                      v-if="completionCode"
+                      class="sd-ov-inline"
+                    >
+                      <span>Completion Code:</span>
+                      <span class="sd-mono sd-ov-strong">{{ completionCode }}</span>
+                      <button
+                        type="button"
+                        class="sd-icon-xs"
+                        title="Copy completion code"
+                        @click="copyCompletionCode"
+                      >
+                        <Check
+                          v-if="copiedCode"
+                          class="size-3"
+                        />
+                        <Copy
+                          v-else
+                          class="size-3"
+                        />
+                      </button>
+                    </div>
 
-          <!-- On-demand Private Data -->
-          <div class="sd-card">
-            <div class="sd-card-head">
-              <span class="sd-card-title">
-                <Lock class="size-3.5 inline mr-1" />
-                Private Data
-              </span>
-              <button
-                type="button"
-                class="sd-btn-ghost"
-                @click="togglePrivateData"
+                    <div
+                      v-if="seedId"
+                      class="sd-ov-inline sd-ov-muted"
+                    >
+                      <span>Seed:</span>
+                      <span class="sd-mono">{{ seedId }}</span>
+                    </div>
+
+                    <div class="sd-ov-inline sd-ov-muted">
+                      <span>Saves / Rev: <span class="sd-mono">{{ record.saveCount ?? '—' }} / r{{ record.rev ?? 0 }}</span></span>
+                      <span>·</span>
+                      <span>Size: <span class="sd-mono">{{ formatBytes(record.dataBytes) }}</span></span>
+                    </div>
+
+                    <div
+                      v-if="conditions.length > 0"
+                      class="sd-chip-row sd-ov-chips"
+                    >
+                      <span
+                        v-for="[k, v] in conditions"
+                        :key="k"
+                        class="sd-chip"
+                      ><span class="sd-label">{{ k }}:</span> <span class="sd-mono">{{ v }}</span></span>
+                    </div>
+
+                    <div
+                      v-if="previousIds.length > 0"
+                      class="sd-ov-linked"
+                    >
+                      <span class="sd-ov-inline sd-ov-muted">
+                        <Link2 class="size-3" />
+                        <span>Linked previous rows:</span>
+                      </span>
+                      <div class="sd-chip-row">
+                        <button
+                          v-for="pid in previousIds"
+                          :key="pid"
+                          type="button"
+                          class="sd-link-chip"
+                          @click="emit('select-participant', pid)"
+                        >
+                          {{ pid }}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Browser, OS, language, webdriver -->
+                <div class="sd-ov-row">
+                  <Globe class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div class="sd-ov-env-line">
+                      <span
+                        v-if="env?.browser?.name"
+                        class="sd-ov-inline"
+                      >
+                        <span>{{ env.browser.name }}</span>
+                        <span
+                          v-if="env.browser.version"
+                          class="sd-ov-muted"
+                        >{{ env.browser.version }}</span>
+                      </span>
+                      <span
+                        v-else
+                        class="sd-ov-muted"
+                      >Unknown browser</span>
+
+                      <span class="sd-ov-inline">
+                        <Smartphone
+                          v-if="isMobileOs"
+                          class="size-3.5"
+                        />
+                        <Monitor
+                          v-else
+                          class="size-3.5"
+                        />
+                        <template v-if="env?.os?.name">
+                          <span>{{ env.os.name }}</span>
+                          <span
+                            v-if="env.os.version"
+                            class="sd-ov-muted"
+                          >{{ env.os.version }}</span>
+                        </template>
+                        <span
+                          v-else
+                          class="sd-ov-muted"
+                        >Unknown OS</span>
+                      </span>
+
+                      <span
+                        v-if="env?.language"
+                        class="sd-ov-muted"
+                      >{{ env.language }}</span>
+
+                      <span
+                        v-if="env?.webdriver"
+                        class="sd-ov-warn"
+                      >Webdriver detected</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Geographic Location -->
+                <div class="sd-ov-row">
+                  <MapPin class="sd-ov-icon" />
+                  <div
+                    v-if="env?.geolocation"
+                    class="sd-ov-body"
+                  >
+                    <div class="sd-ov-inline">
+                      <span class="sd-ov-strong">
+                        {{ env.geolocation.country }}
+                        <span
+                          v-if="env.geolocation.countryCode"
+                          class="sd-ov-muted"
+                        >({{ env.geolocation.countryCode }})</span>
+                      </span>
+                      <span class="sd-geo-src">{{ env.geolocation.source === 'ip' ? 'IP geolocation' : 'Timezone estimate' }}</span>
+                    </div>
+                    <div v-if="env.geolocation.city">
+                      {{ env.geolocation.city }}<span v-if="env.geolocation.regionName">, {{ env.geolocation.regionName }}</span>
+                    </div>
+                    <div
+                      v-if="Number.isFinite(env.geolocation.lat) && Number.isFinite(env.geolocation.lon)"
+                      class="sd-ov-muted sd-mono"
+                    >
+                      {{ env.geolocation.lat.toFixed(4) }}, {{ env.geolocation.lon.toFixed(4) }}
+                    </div>
+                    <div
+                      v-if="env.geolocation.timezone"
+                      class="sd-ov-muted"
+                    >
+                      {{ env.geolocation.timezone }}
+                    </div>
+                    <div
+                      v-if="env.geolocation.isp"
+                      class="sd-ov-muted"
+                    >
+                      {{ env.geolocation.isp }}
+                    </div>
+                    <div
+                      v-if="env.geolocation.org && env.geolocation.org !== env.geolocation.isp"
+                      class="sd-ov-muted"
+                    >
+                      {{ env.geolocation.org }}
+                    </div>
+                  </div>
+                  <div
+                    v-else
+                    class="sd-ov-body sd-ov-muted"
+                  >
+                    Location: Not available
+                  </div>
+                </div>
+
+                <!-- Timestamps, Duration & Timezone -->
+                <div class="sd-ov-row">
+                  <Clock class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div v-if="startTimeValue">
+                      Start: {{ formatDateInTimezone(startTimeValue, userTimezone) }}
+                      <span
+                        v-if="userTimezone"
+                        class="sd-ov-muted"
+                      >{{ userTimezone }}</span>
+                    </div>
+                    <div
+                      v-else
+                      class="sd-ov-muted"
+                    >
+                      Start: Not available
+                    </div>
+
+                    <div v-if="endTimeValue">
+                      End: {{ formatDateInTimezone(endTimeValue, userTimezone) }}
+                      <span
+                        v-if="userTimezone"
+                        class="sd-ov-muted"
+                      >{{ userTimezone }}</span>
+                    </div>
+                    <div
+                      v-else
+                      class="sd-ov-muted"
+                    >
+                      End: Not available
+                    </div>
+
+                    <div
+                      v-if="durationMs !== null"
+                      class="sd-ov-strong"
+                    >
+                      Duration: {{ formatDuration(durationMs) }}
+                    </div>
+
+                    <div
+                      v-if="userTimezone"
+                      class="sd-ov-muted"
+                    >
+                      Timezone: {{ userTimezone }}<span v-if="utcOffsetLabel"> ({{ utcOffsetLabel }})</span>
+                    </div>
+
+                    <div class="sd-ov-muted">
+                      Created: {{ formatDate(record.createdAt) }} · Updated: {{ formatDate(record.updatedAt) }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Browser Events MiniBarChart -->
+                <div
+                  v-if="browserEventCounts.length > 0"
+                  class="sd-ov-row"
+                >
+                  <MousePointerClick class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div class="sd-ov-subhead">
+                      Browser Events
+                    </div>
+                    <MiniBarChart
+                      :data="browserEventCounts"
+                      orientation="horizontal"
+                    />
+                  </div>
+                </div>
+
+                <!-- Demographic Survey -->
+                <div
+                  v-if="orderedDemographicFields.length > 0"
+                  class="sd-ov-row"
+                >
+                  <ClipboardList class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div class="sd-ov-subhead">
+                      Demographic Survey
+                    </div>
+                    <div class="sd-ov-kv-grid">
+                      <template
+                        v-for="field in orderedDemographicFields"
+                        :key="field.key"
+                      >
+                        <span class="sd-ov-kv-label">{{ field.label }}:</span>
+                        <span class="sd-ov-kv-val">{{ field.value }}</span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Device Form -->
+                <div
+                  v-if="orderedDeviceFields.length > 0"
+                  class="sd-ov-row"
+                >
+                  <Laptop class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div class="sd-ov-inline">
+                      <span class="sd-ov-subhead">Device Survey</span>
+                      <span
+                        v-if="reportedAi"
+                        class="sd-screen-pill is-err"
+                      >
+                        <Sparkles class="size-2.5" />
+                        <span>AI use</span>
+                      </span>
+                      <span
+                        v-if="reportedTools"
+                        class="sd-screen-pill is-warn"
+                      >
+                        <Sparkles class="size-2.5" />
+                        <span>Tool use</span>
+                      </span>
+                      <span
+                        v-if="reportedAssistiveTech"
+                        class="sd-screen-pill is-info"
+                      >
+                        <Accessibility class="size-2.5" />
+                        <span>Assistive tech</span>
+                      </span>
+                    </div>
+                    <div class="sd-ov-kv-grid">
+                      <template
+                        v-for="field in orderedDeviceFields"
+                        :key="field.key"
+                      >
+                        <span class="sd-ov-kv-label">{{ field.label }}:</span>
+                        <span class="sd-ov-kv-val">{{ field.value }}</span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Feedback Form -->
+                <div
+                  v-if="orderedFeedbackFields.length > 0"
+                  class="sd-ov-row"
+                >
+                  <MessageSquare class="sd-ov-icon" />
+                  <div class="sd-ov-body">
+                    <div class="sd-ov-subhead">
+                      Feedback Survey
+                    </div>
+                    <div class="sd-ov-kv-grid">
+                      <template
+                        v-for="field in orderedFeedbackFields"
+                        :key="field.key"
+                      >
+                        <span class="sd-ov-kv-label">{{ field.label }}:</span>
+                        <span class="sd-ov-kv-val is-wrap">{{ field.value }}</span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Interaction signals summary (#40) -->
+              <div
+                v-if="interactionSummary || telemetryFlags.length > 0"
+                class="sd-card"
               >
-                {{ privateOpen ? 'Hide' : 'Load private data' }}
-              </button>
+                <div class="sd-card-head">
+                  <span class="sd-card-title">
+                    <Activity class="size-3.5 inline mr-1" />
+                    Interaction Signals
+                  </span>
+                  <button
+                    type="button"
+                    class="sd-btn-ghost"
+                    @click="activeTab = 'telemetry'"
+                  >
+                    Inspect kinematics
+                  </button>
+                </div>
+                <ul
+                  v-if="telemetryFlags.length > 0"
+                  class="sd-flag-summary-list"
+                >
+                  <li
+                    v-for="flag in telemetryFlags"
+                    :key="flag.code"
+                    class="sd-flag-summary-item"
+                  >
+                    <div class="sd-flag-summary-head">
+                      <span
+                        class="sd-status-pill"
+                        :class="flag.severity === 'high' ? 'is-error' : 'is-withdrawn'"
+                      >{{ flag.shortLabel }}</span>
+                      <span
+                        v-if="flag.detail"
+                        class="sd-mono sd-flag-summary-detail"
+                      >{{ flag.detail }}</span>
+                    </div>
+                    <p
+                      v-if="flag.description"
+                      class="sd-help"
+                    >
+                      {{ flag.description }}
+                    </p>
+                  </li>
+                </ul>
+                <div
+                  v-if="interactionSummary"
+                  class="sd-chip-row"
+                >
+                  <span class="sd-chip"><span class="sd-label">Moves:</span> <span class="sd-mono">{{ interactionSummary.moveCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Clicks:</span> <span class="sd-mono">{{ interactionSummary.clickCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Center clicks:</span> <span class="sd-mono">{{ interactionSummary.centerClickCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Keys:</span> <span class="sd-mono">{{ interactionSummary.keyCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Pastes:</span> <span class="sd-mono">{{ interactionSummary.pasteCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Copies:</span> <span class="sd-mono">{{ interactionSummary.copyCount ?? 0 }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Blurs:</span> <span class="sd-mono">{{ interactionSummary.blurCount }}</span></span>
+                  <span class="sd-chip"><span class="sd-label">Hidden:</span> <span class="sd-mono">{{ formatDuration(interactionSummary.hiddenMs) }}</span></span>
+                  <span
+                    v-if="interactionSummary.untrustedCount > 0"
+                    class="sd-chip"
+                  ><span class="sd-label">Untrusted:</span> <span class="sd-mono">{{ interactionSummary.untrustedCount }}</span></span>
+                </div>
+              </div>
+
+              <!-- On-demand Private Data -->
+              <div class="sd-card">
+                <div class="sd-card-head">
+                  <span class="sd-card-title">
+                    <Lock class="size-3.5 inline mr-1" />
+                    Private Data
+                  </span>
+                  <button
+                    type="button"
+                    class="sd-btn-ghost"
+                    @click="togglePrivateData"
+                  >
+                    {{ privateOpen ? 'Hide' : 'Load private data' }}
+                  </button>
+                </div>
+                <p
+                  v-if="!privateOpen"
+                  class="sd-help"
+                >
+                  {{ record.hasPrivateData ? 'Contains recruitment info, withdraw form, or browser fingerprint (excluded from default exports).' : 'No private_data row stored for this participant.' }}
+                </p>
+                <template v-else>
+                  <p
+                    v-if="privateLoading"
+                    class="sd-help"
+                  >
+                    Loading private data…
+                  </p>
+                  <p
+                    v-else-if="privateError"
+                    class="sd-help is-error"
+                  >
+                    {{ privateError }}
+                  </p>
+                  <p
+                    v-else-if="!privateData"
+                    class="sd-help"
+                  >
+                    No private data recorded.
+                  </p>
+                  <pre
+                    v-else
+                    class="sd-json-inline"
+                  >{{ JSON.stringify(privateData, null, 2) }}</pre>
+                </template>
+              </div>
             </div>
-            <p
-              v-if="!privateOpen"
-              class="sd-help"
-            >
-              {{ record.hasPrivateData ? 'Contains recruitment info, withdraw form, or browser fingerprint (excluded from default exports).' : 'No private_data row stored for this participant.' }}
-            </p>
-            <template v-else>
-              <p
-                v-if="privateLoading"
-                class="sd-help"
-              >
-                Loading private data…
-              </p>
-              <p
-                v-else-if="privateError"
-                class="sd-help is-error"
-              >
-                {{ privateError }}
-              </p>
-              <p
-                v-else-if="!privateData"
-                class="sd-help"
-              >
-                No private data recorded.
-              </p>
-              <pre
-                v-else
-                class="sd-json-inline"
-              >{{ JSON.stringify(privateData, null, 2) }}</pre>
-            </template>
+
+            <!-- Route Order -->
+            <div class="sd-card sd-summary-side">
+              <div class="sd-card-title">
+                <Workflow class="size-3.5 inline mr-1" />
+                Route Order
+              </div>
+              <RouteOrder :route-order="dataObj?.routeOrder" />
+            </div>
           </div>
         </div>
 
@@ -674,6 +1264,7 @@ async function togglePrivateData() {
                 class="sd-card"
               >
                 <div class="sd-card-title">
+                  <Table2 class="size-3.5 inline mr-1" />
                   {{ activePageObj.name }} · {{ visit.key }} ({{ visit.rows.length }})
                 </div>
                 <p
@@ -810,6 +1401,7 @@ async function togglePrivateData() {
             class="sd-card"
           >
             <div class="sd-card-title">
+              <AlertTriangle class="size-3.5 inline mr-1" />
               Recorded Save &amp; Data Issues
             </div>
             <p
@@ -835,6 +1427,7 @@ async function togglePrivateData() {
           <div class="sd-card">
             <div class="sd-card-head">
               <span class="sd-card-title">
+                <Terminal class="size-3.5 inline mr-1" />
                 Client Console Logs
                 <span
                   v-if="consoleLogs"
@@ -996,66 +1589,34 @@ async function togglePrivateData() {
           </div>
         </div>
 
-        <!-- Activity & Playback tab (#40 slot) -->
+        <!-- Telemetry & Human-Detection Signals tab (#40) -->
         <div
-          v-else-if="activeTab === 'activity'"
+          v-else-if="activeTab === 'telemetry'"
+          class="sd-insp-panel"
+        >
+          <ParticipantActivityPanel
+            :project-id="projectId"
+            :participant-id="record.id"
+            :started-at="record.startedAt"
+            :browser-events="browserEvents"
+          />
+        </div>
+
+        <!-- Session Playback tab (#40, wireframe canvas + opt-in rrweb DOM replay) -->
+        <div
+          v-else-if="activeTab === 'playback'"
           class="sd-insp-panel"
         >
           <div class="sd-card">
             <div class="sd-card-title">
-              Browser Focus &amp; Resize Events (<code>browserData</code>)
-            </div>
-            <div class="sd-chip-row">
-              <span class="sd-chip"><span class="sd-label">Blur:</span> <span class="sd-mono">{{ browserEventCounts.blur }}</span></span>
-              <span class="sd-chip"><span class="sd-label">Focus:</span> <span class="sd-mono">{{ browserEventCounts.focus }}</span></span>
-              <span class="sd-chip"><span class="sd-label">Resize:</span> <span class="sd-mono">{{ browserEventCounts.resize }}</span></span>
-              <span class="sd-chip"><span class="sd-label">Total:</span> <span class="sd-mono">{{ browserEvents.length }}</span></span>
-            </div>
-            <div
-              v-if="browserEvents.length > 0"
-              class="sd-table-scroll sd-mt"
-            >
-              <table class="sd-data-table">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Event</th>
-                    <th>Route</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="(ev, i) in browserEvents.slice(0, 100)"
-                    :key="i"
-                  >
-                    <td class="sd-mono">
-                      {{ formatDate(ev.timestamp) }}
-                    </td>
-                    <td class="sd-mono">
-                      {{ ev.event_type || ev.type || '—' }}
-                    </td>
-                    <td class="sd-mono">
-                      {{ ev.route || '—' }}
-                    </td>
-                    <td class="sd-mono">
-                      {{ ev.width ? `${ev.width}×${ev.height}` : '—' }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="sd-placeholder-box">
-            <div class="sd-card-title">
-              Interaction Telemetry, Human Detection &amp; Session Playback (Issue #40)
+              <Play class="size-3.5 inline mr-1" />
+              Session Playback
             </div>
             <p class="sd-help">
-              High-frequency pointer kinematics, click center-offset metrics, keystroke dwell/IKI,
-              paste detection, and per-route session playback (wireframe canvas or opt-in
-              <code>rrweb</code> DOM replay) will render here once interaction telemetry is enabled.
+              Per-route wireframe cursor/click playback and opt-in <code>rrweb</code> DOM replay
+              (for views with <code>meta: &#123; recordDOM: true &#125;</code>) will render here in Phase 4.
             </p>
+            <RouteOrder :route-order="dataObj?.routeOrder" />
           </div>
         </div>
 
@@ -1065,6 +1626,10 @@ async function togglePrivateData() {
           class="sd-insp-json"
         >
           <div class="sd-controlbar sd-json-bar">
+            <span class="sd-card-title">
+              <FileJson class="size-3.5 inline mr-1" />
+              Raw JSON
+            </span>
             <div class="sd-seg">
               <button
                 type="button"
@@ -1124,14 +1689,22 @@ async function togglePrivateData() {
 
 .sd-insp-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.45rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--sd-line);
   background: var(--sd-chrome);
   flex: 0 0 auto;
   flex-wrap: wrap;
+}
+
+.sd-insp-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .sd-insp-id-row {
@@ -1141,7 +1714,107 @@ async function togglePrivateData() {
   min-width: 0;
 }
 
+.sd-insp-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.sd-recruit-pill {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: capitalize;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-panel-2);
+  color: var(--sd-text);
+}
+
+.sd-flag-strip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  overflow: hidden;
+  font-size: 10px;
+}
+
+.sd-flag-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.45rem;
+  font-weight: 500;
+}
+
+.sd-flag-seg + .sd-flag-seg {
+  border-left: 1px solid var(--sd-line);
+}
+
+.sd-flag-seg.is-ok {
+  background: var(--sd-ok-bg);
+  color: var(--sd-ok);
+}
+
+.sd-flag-seg.is-err {
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+}
+
+.sd-flag-seg.is-info {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+}
+
+.sd-flag-seg.is-warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-flag-seg.is-muted {
+  background: var(--sd-panel-2);
+  color: var(--sd-text-muted);
+}
+
+.sd-screen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+}
+
+.sd-screen-pill.is-neutral {
+  background: var(--sd-panel-2);
+  color: var(--sd-text);
+}
+
+.sd-screen-pill.is-info {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+  border-color: var(--sd-info-line, var(--sd-line));
+}
+
+.sd-screen-pill.is-warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
+  border-color: var(--sd-warn-line, var(--sd-line));
+}
+
+.sd-screen-pill.is-err {
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+  border-color: var(--sd-error-line, var(--sd-line));
+}
+
 .sd-insp-id {
+  font-size: 0.95rem;
+  line-height: 1.3;
   font-weight: 600;
   color: var(--sd-text);
   overflow: hidden;
@@ -1258,6 +1931,239 @@ async function togglePrivateData() {
   max-width: 100%;
 }
 
+/* Summary: the route order can be long, so it has its own narrow column at
+   the right and the other cards stay in view at the left. In a narrow
+   inspector it goes below them. */
+.sd-insp-summary {
+  container-type: inline-size;
+}
+
+.sd-summary-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.sd-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+@container (min-width: 420px) {
+  .sd-summary-cols {
+    grid-template-columns: minmax(0, 1fr) clamp(150px, 30cqi, 230px);
+  }
+}
+
+.sd-ov-sheet {
+  display: flex;
+  flex-direction: column;
+  background: var(--sd-panel);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  padding: 0.65rem 0.75rem;
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text);
+  min-width: 0;
+}
+
+.sd-ov-sheet-title {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--sd-line);
+  margin-bottom: 0.15rem;
+}
+
+.sd-ov-subhead {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sd-text-muted);
+  margin-bottom: 0.1rem;
+}
+
+.sd-ov-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.5rem 0;
+  min-width: 0;
+}
+
+.sd-ov-row:last-child {
+  padding-bottom: 0.1rem;
+}
+
+.sd-ov-row + .sd-ov-row {
+  border-top: 1px solid var(--sd-line);
+}
+
+.sd-ov-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: var(--sd-text-muted);
+}
+
+.sd-ov-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sd-ov-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.sd-ov-env-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sd-ov-muted {
+  color: var(--sd-text-muted);
+}
+
+.sd-ov-strong {
+  font-weight: 500;
+  color: var(--sd-text);
+}
+
+.sd-ov-warn {
+  color: var(--sd-warn);
+  font-weight: 500;
+}
+
+.sd-geo-src {
+  font-size: 10px;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--sd-radius);
+  background: var(--sd-panel-2);
+  color: var(--sd-text-muted);
+}
+
+.sd-icon-xs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.12rem;
+  border-radius: var(--sd-radius);
+  color: var(--sd-text-muted);
+  cursor: pointer;
+}
+
+.sd-icon-xs:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+
+.sd-match-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.05rem 0.38rem;
+  font-size: 10px;
+  font-weight: 500;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-panel-2);
+  color: var(--sd-text);
+  cursor: pointer;
+}
+
+.sd-match-pill.is-static {
+  cursor: default;
+  color: var(--sd-text-muted);
+}
+
+.sd-match-pill:not(.is-static):hover {
+  background: var(--sd-hover);
+}
+
+.sd-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  background: var(--sd-bg);
+  max-height: 9rem;
+  overflow-y: auto;
+}
+
+.sd-match-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 11px;
+  color: var(--sd-text-muted);
+  text-align: left;
+  padding: 0.12rem 0.25rem;
+  border-radius: var(--sd-radius);
+}
+
+.sd-match-item.is-link {
+  cursor: pointer;
+  color: var(--sd-text);
+}
+
+.sd-match-item.is-link:hover {
+  background: var(--sd-hover);
+}
+
+.sd-ok-icon {
+  color: var(--sd-ok);
+  flex-shrink: 0;
+}
+
+.sd-ov-chips {
+  margin-top: 0.15rem;
+}
+
+.sd-ov-linked {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+}
+
+.sd-ov-kv-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  align-items: baseline;
+}
+
+.sd-ov-kv-label {
+  color: var(--sd-text-muted);
+  white-space: nowrap;
+}
+
+.sd-ov-kv-val {
+  color: var(--sd-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-ov-kv-val.is-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .sd-callout {
   display: flex;
   align-items: flex-start;
@@ -1293,26 +2199,40 @@ async function togglePrivateData() {
   gap: 0.2rem;
 }
 
+/* Record and Conditions side by side; one above the other when there is no room */
+.sd-summary-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+/* Record is as wide as its table; Conditions takes the rest */
+.sd-summary-pair > .sd-card {
+  flex: 1 1 auto;
+}
+
+.sd-summary-pair > .sd-card + .sd-card {
+  flex: 1 1 150px;
+}
+
+/* The record's facts: a table, one row per field */
 .sd-meta-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 0.5rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.2rem 1rem;
 }
 
 .sd-meta-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  background: var(--sd-panel);
+  display: contents;
 }
 
 .sd-meta-val {
   font-size: var(--sd-font-sm);
   color: var(--sd-text);
-  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .sd-card {
@@ -1674,5 +2594,55 @@ async function togglePrivateData() {
   min-width: 8.75rem;
   justify-content: center;
   white-space: nowrap;
+}
+
+.sd-flag-summary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.sd-flag-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--sd-radius);
+  background: var(--sd-warn-bg);
+  border: 1px solid var(--sd-warn-line);
+}
+
+.sd-flag-summary-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sd-flag-summary-detail {
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text);
+}
+
+.sd-tab-pill {
+  font-size: 10px;
+  line-height: 1.25;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-tab-pill.is-error {
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+}
+
+.sd-tab-pill.is-warn {
+  background: var(--sd-warn-bg);
+  color: var(--sd-warn);
 }
 </style>

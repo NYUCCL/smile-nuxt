@@ -9,9 +9,14 @@ import { flushPromises } from '@vue/test-utils'
 import SmileDevDashboardView from '../../src/runtime/components/dev/dashboard/SmileDevDashboardView.vue'
 import MiniBarChart from '../../src/runtime/components/dev/dashboard/MiniBarChart.vue'
 import RouteOrder from '../../src/runtime/components/dev/dashboard/RouteOrder.vue'
+import GeoMapChart from '../../src/runtime/components/dev/dashboard/GeoMapChart.vue'
+import ParticipantInspector from '../../src/runtime/components/dev/dashboard/ParticipantInspector.vue'
+import DashboardOverview from '../../src/runtime/components/dev/dashboard/DashboardOverview.vue'
 import {
-  buildAgentDebugPrompt, copyToClipboard, extractQuizRows, formatDate, toMillis, formatDuration, formatBytes, isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, participantDurationMs,
+  buildAgentDebugPrompt, copyToClipboard, extractOrderedFormFields, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, toMillis, formatDuration, formatBytes, isLongLogMessage, logPreview, participantStatus, singleFormEntries, statusLabel, summarizeBrowserEvents, participantDurationMs,
+  DEMOGRAPHIC_LABELS, DEMOGRAPHIC_ORDER,
 } from '../../src/runtime/components/dev/dashboard/dashboardFormat.js'
+import { EVENT_TYPE, encodeInteractionChunk, bytesToBase64 } from '../../src/runtime/core/telemetry/codec.js'
 import { createStore, mountComponent, moduleComponents } from '../components/mount'
 
 const PROJECTS = [
@@ -32,6 +37,15 @@ const RECORDS = [
     consented: true, done: false, withdrawn: true, recruitmentService: 'web',
     startedAt: 1000, endedAt: 31000, dataBytes: 512, saveCount: 2, oversize: true, lastError: 'Record over size limit',
     consoleErrorCount: 2,
+    interactionSummary: {
+      eventCount: 12, moveCount: 0, clickCount: 5, centerClickCount: 5,
+      keyCount: 2, pasteCount: 1, copyCount: 1, untrustedCount: 1, blurCount: 1, hiddenMs: 1000,
+    },
+    telemetryFlags: [
+      { code: 'untrusted_events', label: 'Untrusted events', shortLabel: 'Untrusted', severity: 'high', detail: '1 untrusted event', description: 'Synthetic input.' },
+      { code: 'center_clicks', label: 'Center-clicking', shortLabel: 'Center clicks', severity: 'medium', detail: '5/5 clicks (100%)', description: 'Center clicks.' },
+      { code: 'no_pointer_moves', label: 'Clicks without mouse movement', shortLabel: 'No pointer moves', severity: 'high', detail: '5 clicks with 0 moves', description: 'No pointer movement.' },
+    ],
   },
   {
     id: 'rec-3', createdAt: 'yesterday-ish', updatedAt: 'yesterday-ish',
@@ -54,21 +68,49 @@ const STATS = {
     age: [{ label: '25–34', value: 2 }],
     gender: [{ label: 'Female', value: 2 }],
     englishFluency: [{ label: 'Yes', value: 2 }],
+    education: [{ label: 'Bachelor', value: 2 }],
     income: [{ label: '50k', value: 1 }],
     race: [{ label: 'Asian', value: 1 }],
+    hispanic: [{ label: 'No', value: 2 }],
+    colorBlind: [{ label: 'No', value: 2 }],
   },
   device: {
     os: [{ label: 'macOS', value: 2 }],
     browser: [{ label: 'Chrome', value: 2 }],
     deviceType: [{ label: 'Desktop', value: 2 }],
     pointer: [{ label: 'Mouse', value: 2 }],
+    connection: [{ label: 'Wifi', value: 2 }],
+    connectionQuality: [{ label: 'Fast', value: 2 }],
+    assistiveTech: [{ label: 'No', value: 2 }],
+    tools: [{ label: 'No', value: 2 }],
     webdriver: [{ label: 'false', value: 2 }],
     aiSelfReport: [{ label: 'No', value: 2 }],
+  },
+  location: {
+    countries: [{ label: 'United States', value: 2 }],
+    timezones: [{ label: 'America/New_York', value: 2 }],
+    languages: [{ label: 'en-US', value: 2 }],
+    uniqueIps: 2,
+    duplicateIps: 1,
+    points: [{ lat: 40.7, lon: -74.0, label: 'America/New_York', city: 'New York', country: 'United States', countryCode: 'US', count: 2 }],
+  },
+  feedback: {
+    difficulty: [{ label: '2 - Somewhat Easy', value: 2 }],
+    enjoyment: [{ label: '5 - Fun', value: 2 }],
+    quizAttempts: [{ label: '1 attempt', value: 2 }],
+    withdrawReasons: [{ label: 'Too long', value: 1 }],
+    feedbackTexts: [{ text: 'Clear instructions', participantId: 'rec/1' }],
+    issuesTexts: [{ text: 'Small font on mobile', participantId: 'rec-2' }],
   },
   routeDurations: [
     { route: 'consent', count: 3, medianMs: 4200, data: [{ label: '0s', value: 3 }] },
     { route: 'experiment_long_route_name', count: 2, medianMs: 65000, data: [{ label: '60s', value: 2 }] },
   ],
+  humanDetection: {
+    tracked: 2,
+    flagged: 1,
+    flags: [{ label: 'Untrusted events', value: 1 }, { label: 'Center-clicking', value: 1 }],
+  },
   problems: [
     { id: 'rec-2', oversize: true, lastError: 'Record over size limit', warningCount: 1, updatedAt: '2026-02-03T10:05:00Z' },
   ],
@@ -189,6 +231,17 @@ describe('SmileDevDashboardView', () => {
       dbInfo: async () => ({ type: 'Local SQLite', url: 'file:.data/experiment.db', dashboardScope: 'all' }),
       projects: async () => PROJECTS,
       stats: async () => STATS,
+      geo: async () => ({
+        source: 'ip',
+        uniqueIps: 2,
+        duplicateIps: 1,
+        points: [
+          { lat: 40.71, lon: -74.01, label: 'New York, New York, United States', city: 'New York', regionName: 'New York', country: 'United States', countryCode: 'US', count: 2 },
+          { lat: -33.9, lon: 151.2, label: 'Sydney, Australia', city: 'Sydney', country: 'Australia', countryCode: 'AU', count: 1 },
+        ],
+        countries: [{ label: 'United States', value: 2 }],
+        cities: [{ label: 'New York, New York, United States', value: 2 }],
+      }),
       projectLogs: async () => ({
         summary: { totalBatches: 3, preConsentBatches: 1, errorCount: 2, warnCount: 1 },
         batches: [
@@ -231,6 +284,29 @@ describe('SmileDevDashboardView', () => {
       }),
       participants: async () => RECORDS,
       record: async () => FULL_RECORD,
+      participantInteractions: async () => {
+        const stream = bytesToBase64(encodeInteractionChunk({
+          tStartWallMs: 1500,
+          viewportW: 1200,
+          viewportH: 800,
+          events: [
+            { t: 0, type: EVENT_TYPE.CLICK, x: 100, y: 100, relX: 128, relY: 128, targetW: 80, targetH: 40, target: 'button#go', isTrusted: false },
+            { t: 100, type: EVENT_TYPE.PASTE, charLen: 42, target: 'textarea#ans', isTrusted: true },
+            { t: 150, type: EVENT_TYPE.COPY, charLen: 18, isTrusted: true },
+            { t: 200, type: EVENT_TYPE.STEP, stepPath: 'block/0', stepIndex: 0 },
+            { t: 300, type: EVENT_TYPE.BLUR },
+            { t: 400, type: EVENT_TYPE.VISIBILITY, visible: false },
+            { t: 900, type: EVENT_TYPE.VISIBILITY, visible: true },
+          ],
+        }))
+        return {
+          participantId: 'rec-2',
+          webdriver: false,
+          totals: { chunkCount: 1, eventCount: 7, moveCount: 0, clickCount: 1, centerClickCount: 1, keyCount: 0, pasteCount: 1, copyCount: 1, untrustedCount: 1, blurCount: 1, hiddenMs: 500 },
+          visits: [{ route: 'task', visit: 0, chunkCount: 1, eventCount: 7, hasDomReplay: true }],
+          chunks: [{ route: 'task', visit: 0, seq: 0, eventCount: 7, tStart: 1500, tEnd: 2400, stream }],
+        }
+      },
       privateData: async () => ({ participantId: 'rec-2', data: { recruitmentInfo: { pid: 'P99' } } }),
       deleteParticipant: async () => ({ success: true, id: 'rec-2' }),
     }
@@ -238,7 +314,9 @@ describe('SmileDevDashboardView', () => {
       if (url === '/api/db-info') return routes.dbInfo()
       if (url === '/api/projects') return routes.projects()
       if (/\/stats$/.test(url)) return routes.stats(url)
+      if (/\/geo$/.test(url)) return routes.geo(url)
       if (/\/participants\/[^/]+\/console-logs$/.test(url)) return routes.participantLogs(url)
+      if (/\/participants\/[^/]+\/interactions(?:\?.*)?$/.test(url)) return routes.participantInteractions(url)
       if (/\/console-logs$/.test(url)) return routes.projectLogs(url)
       if (/\/participants$/.test(url)) return routes.participants(url)
       if (/\/private$/.test(url)) return routes.privateData(url)
@@ -324,10 +402,40 @@ describe('SmileDevDashboardView', () => {
       await flushPromises()
 
       expect(wrapper.text()).toContain('Time & Duration')
+      expect(wrapper.text()).toContain('Geographic Distribution')
+      expect(wrapper.text()).toContain('Hemisphere')
+      expect(wrapper.text()).toContain('Continent')
+      expect(wrapper.text()).toContain('IP geolocation')
+      expect(wrapper.text()).toContain('2 unique IPs · 1 repeated')
+      expect(wrapper.text()).toContain('Participant Feedback, Quiz & Withdraw')
+      expect(wrapper.text()).toContain('Clear instructions')
+      expect(wrapper.text()).toContain('Small font on mobile')
       expect(wrapper.text()).toContain('Condition: arm')
       expect(wrapper.text()).toContain('Demographics')
       expect(wrapper.text()).toContain('Device & Environment')
+      expect(wrapper.text()).toContain('Interaction Signals & Human Detection')
+      expect(wrapper.text()).toContain('2 tracked participants')
       expect(wrapper.text()).toContain('Route Durations')
+
+      // GeoMapChart dot hover, leave, and zoom toggle
+      const geoDot = wrapper.find('.sd-geomap-dot')
+      expect(geoDot.exists()).toBe(true)
+      await geoDot.trigger('mouseenter')
+      expect(wrapper.find('.sd-geomap-tooltip').text()).toContain('New York')
+      await wrapper.find('.sd-geomap-svg').trigger('mouseleave')
+      expect(wrapper.find('.sd-geomap-tooltip').exists()).toBe(false)
+      await wrapper.find('.sd-geo-zoom-btn').trigger('click')
+      expect(wrapper.find('.sd-geo-zoom-btn').text()).toBe('Zoom to data')
+
+      // Failed /geo request falls back cleanly to timezone estimate
+      routes.geo = async () => {
+        throw new Error('offline')
+      }
+      await cards(wrapper)[1].trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Timezone estimate')
+      await cards(wrapper)[0].trigger('click')
+      await flushPromises()
 
       // RouteDurationCharts pill switch
       const routePills = wrapper.findAll('.sd-route-pill')
@@ -445,9 +553,11 @@ describe('SmileDevDashboardView', () => {
       await openParticipants(wrapper, 0)
       expect(records(wrapper)).toHaveLength(3)
       const rec2Tags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
-      expect(rec2Tags).toEqual(['Withdrawn', 'Oversize', '2 err'])
+      expect(rec2Tags).toEqual(['Withdrawn', 'Oversize', '2 err', 'Bot flag (3)'])
 
-      // Status filter: errors only
+      // Status filter: flagged only & errors only
+      await wrapper.find('select[aria-label="Filter by status"]').setValue('flagged')
+      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
       await wrapper.find('select[aria-label="Filter by status"]').setValue('errors')
       expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
 
@@ -464,6 +574,55 @@ describe('SmileDevDashboardView', () => {
       await records(wrapper)[0].trigger('click')
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec%2F1')
+
+      // Single medium-severity flag renders singular "Bot flag" pill in warning style
+      // plus device class, AI/Tools, and Assistive tech screening tags & filters
+      routes.participants = async () => [
+        {
+          ...RECORDS[0],
+          deviceClass: 'desktop',
+          reportedAi: false,
+          reportedTools: true,
+          reportedAssistiveTech: false,
+          telemetryFlags: [{ code: 'heavy_paste', shortLabel: 'Paste', severity: 'medium' }],
+        },
+        {
+          ...RECORDS[1],
+          deviceClass: 'mobile',
+          reportedAi: true,
+          reportedTools: false,
+          reportedAssistiveTech: true,
+        },
+        {
+          ...RECORDS[2],
+          deviceClass: 'tablet',
+          reportedAi: false,
+          reportedTools: false,
+          reportedAssistiveTech: false,
+        },
+      ]
+      await wrapper.find('input[placeholder="Filter ID or service…"]').setValue('')
+      await wrapper.find('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      const rec1Tags = records(wrapper).find(r => r.text().includes('rec/1')).findAll('.rec-tag').map(t => t.text())
+      expect(rec1Tags).toContain('Bot flag')
+      expect(rec1Tags).toContain('Desktop')
+      expect(rec1Tags).toContain('Tool use')
+      const rec2ScreenTags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
+      expect(rec2ScreenTags).toContain('Mobile')
+      expect(rec2ScreenTags).toContain('AI use')
+      expect(rec2ScreenTags).toContain('Assistive tech')
+
+      const deviceSelect = wrapper.find('select[aria-label="Filter by device or screening"]')
+      await deviceSelect.setValue('mobile')
+      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      await deviceSelect.setValue('non_desktop')
+      expect(records(wrapper).map(r => r.find('.rec-id').text()).sort()).toEqual(['rec-2', 'rec-3'])
+      await deviceSelect.setValue('ai_tools')
+      expect(records(wrapper).map(r => r.find('.rec-id').text()).sort()).toEqual(['rec-2', 'rec/1'])
+      await deviceSelect.setValue('assistive')
+      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      await deviceSelect.setValue('all')
     })
 
     it('displays Summary, Data tables, Logs, Activity, Raw JSON, on-demand private data, linked rows, and delete', async () => {
@@ -472,17 +631,36 @@ describe('SmileDevDashboardView', () => {
       await records(wrapper)[0].trigger('click')
       await flushPromises()
 
-      // Summary tab: status, warnings, route order, linked rows, on-demand private data
+      // Summary tab: status, warnings, route order, linked rows, interaction signals, on-demand private data
+      await records(wrapper).find(r => r.text().includes('rec-2')).trigger('click')
+      await flushPromises()
       expect(wrapper.text()).toContain('Record over size limit')
       expect(wrapper.text()).toContain('1 data warning')
       expect(wrapper.text()).toContain('consent')
+      expect(wrapper.text()).toContain('Interaction Signals')
       expect(wrapper.find('.sd-link-chip').text()).toBe('rec-old')
 
       // Load private data on demand
-      await wrapper.findAll('.sd-card .sd-btn-ghost')[0].trigger('click')
+      const loadPrivBtn = wrapper.findAll('.sd-card .sd-btn-ghost').find(b => b.text().includes('Load private data'))
+      await loadPrivBtn.trigger('click')
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith('/api/projects/p-beta/participants/rec-2/private')
       expect(wrapper.text()).toContain('P99')
+
+      // Clicking "Inspect kinematics" jumps directly to the Activity tab
+      const inspectBtn = wrapper.findAll('.sd-card .sd-btn-ghost').find(b => b.text().includes('Inspect kinematics'))
+      await inspectBtn.trigger('click')
+      await flushPromises()
+      expect(inspTab(wrapper, 'Telemetry & Signals').attributes('data-state')).toBe('active')
+      expect(inspTab(wrapper, 'Telemetry & Signals').find('.sd-tab-pill').text()).toBe('3')
+      await inspTab(wrapper, 'Summary').trigger('click')
+
+      // Clicking the "Bot flag" pill in the participant list jumps directly to Telemetry & Signals
+      const botPill = records(wrapper).find(r => r.text().includes('rec-2')).find('.rec-tag.is-clickable')
+      await botPill.trigger('click')
+      await flushPromises()
+      expect(inspTab(wrapper, 'Telemetry & Signals').attributes('data-state')).toBe('active')
+      await inspTab(wrapper, 'Summary').trigger('click')
 
       // Data tab: trial table, vertical key-value form (demograph), quiz Q&A table, and raw fallback (notes)
       await inspTab(wrapper, 'Data').trigger('click')
@@ -565,10 +743,71 @@ describe('SmileDevDashboardView', () => {
       await flushPromises()
       expect(wrapper.text()).toContain('No console logs captured for this participant')
 
-      // Activity tab
-      await inspTab(wrapper, 'Activity').trigger('click')
+      // Telemetry & Signals tab: kinematic metrics, flags, visit pill switcher, timeline, error & empty states
+      await inspTab(wrapper, 'Telemetry & Signals').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Pointer Kinematics')
+      expect(wrapper.text()).toContain('3 human-detection flags')
+      expect(wrapper.text()).toContain('Pasting detected')
+      expect(wrapper.text()).toContain('Copying detected')
+      expect(wrapper.text()).toContain('Pasted 42 chars')
+      expect(wrapper.text()).toContain('Copied 18 chars')
       expect(wrapper.text()).toContain('1200×800')
-      expect(wrapper.text()).toContain('Issue #40')
+      const visitPills = wrapper.findAll('.sd-visit-pill')
+      expect(visitPills).toHaveLength(2)
+      await visitPills[1].trigger('click')
+      expect(wrapper.text()).toContain('DOM')
+      await visitPills[0].trigger('click')
+
+      routes.participantInteractions = async () => {
+        throw new Error('Telemetry offline')
+      }
+      await wrapper.find('button[title="Reload interaction telemetry"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Telemetry offline')
+
+      // Clean (0 flags) interaction state in Activity tab
+      routes.participantInteractions = async () => ({
+        participantId: 'rec-2',
+        totals: { chunkCount: 1, eventCount: 2, moveCount: 2, clickCount: 0, centerClickCount: 0, keyCount: 0, pasteCount: 0, untrustedCount: 0, blurCount: 0, hiddenMs: 0 },
+        visits: [{ route: 'task', visit: 1, chunkCount: 1, eventCount: 2, hasDomReplay: false }],
+        chunks: [{
+          route: 'task', visit: 1, seq: 0, eventCount: 2, tStart: 1500, tEnd: 1600,
+          stream: bytesToBase64(encodeInteractionChunk({
+            tStartWallMs: 1500, viewportW: 1200, viewportH: 800,
+            events: [
+              { t: 0, type: EVENT_TYPE.POINTER_MOVE, x: 10, y: 10, pointerType: 'mouse', isTrusted: true },
+              { t: 100, type: EVENT_TYPE.POINTER_MOVE, x: 40, y: 20, pointerType: 'mouse', isTrusted: true },
+            ],
+          })),
+        }],
+      })
+      await wrapper.find('button[title="Reload interaction telemetry"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('No automated-behavior flags triggered')
+
+      routes.participantInteractions = async () => ({
+        participantId: 'rec-2',
+        webdriver: true,
+        totals: { chunkCount: 0, eventCount: 0, moveCount: 0, clickCount: 0, centerClickCount: 0, keyCount: 0, pasteCount: 0, copyCount: 0, untrustedCount: 0, blurCount: 0, hiddenMs: 0 },
+        visits: [],
+        chunks: [],
+      })
+      await wrapper.find('button[title="Reload interaction telemetry"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('1 human-detection flag')
+      expect(wrapper.text()).toContain('Webdriver detected')
+      expect(wrapper.text()).toContain('No lightweight interaction chunks recorded')
+
+      // Switching participant while on Activity tab resets visit selection and reloads
+      await records(wrapper).find(r => r.text().includes('rec-3')).trigger('click')
+      await flushPromises()
+      await records(wrapper).find(r => r.text().includes('rec-2')).trigger('click')
+      await flushPromises()
+
+      // Playback tab
+      await inspTab(wrapper, 'Playback').trigger('click')
+      expect(wrapper.text()).toContain('Session Playback')
 
       // Raw JSON tab (data and resume toggle)
       await inspTab(wrapper, 'Raw JSON').trigger('click')
@@ -655,17 +894,45 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.find('.workspace-empty').exists()).toBe(true)
     })
 
-    it('renders empty states in Errors & Logs when no problems or console logs exist', async () => {
-      routes.stats = async () => ({ ...STATS, problems: [] })
+    it('renders empty states in Overview, Errors & Logs, and handles minimal flat participant records', async () => {
+      routes.stats = async () => ({ ...STATS, summary: { ...STATS.summary, total: 0 }, problems: [], demographics: {}, device: {}, humanDetection: { tracked: 0, flagged: 0, flags: [] } })
       routes.projectLogs = async () => ({ summary: { totalBatches: 0, preConsentBatches: 0, errorCount: 0, warnCount: 0 }, batches: [] })
       const wrapper = await mountDashboard()
       await cards(wrapper)[0].trigger('click')
       await flushPromises()
+      expect(wrapper.text()).toContain('No participants recorded in this project yet')
+
       await wsTab(wrapper, 'Errors').trigger('click')
       expect(wrapper.text()).toContain('No save failures, oversize records, or runtime data warnings')
       expect(wrapper.text()).toContain('No console log batches captured')
       await wrapper.findAll('.sd-scope-seg .sd-seg-btn')[1].trigger('click')
       expect(wrapper.text()).toContain('No pre-consent console log batches captured')
+
+      // Minimal participant record (no startedAt, no nested data object, empty pageData)
+      routes.record = async () => ({
+        id: 'rec-3',
+        consented: true,
+        done: false,
+        withdrawn: false,
+        startedAt: null,
+        endedAt: null,
+        hasPrivateData: false,
+        previousParticipantIds: null,
+      })
+      routes.privateData = async () => ({ participantId: 'rec-3', data: null })
+      await wsTab(wrapper, 'Participants').trigger('click')
+      await records(wrapper).find(r => r.text().includes('rec-3')).trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('No private_data row stored')
+      const privBtn = wrapper.findAll('.sd-card .sd-btn-ghost').find(b => b.text().includes('Load private data'))
+      await privBtn.trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('No private data recorded')
+      await inspTab(wrapper, 'Data').trigger('click')
+      expect(wrapper.text()).toContain('No pageData_* entries recorded')
+      await inspTab(wrapper, 'Logs').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Task failed')
     })
 
     it('persists and restores mode, project, workspace tab, participant, inspector tab, and data page across reloads', async () => {
@@ -813,6 +1080,33 @@ describe('dashboardFormat and chart helpers', () => {
       { key: 'a', value: null, isNested: false },
       { key: 'b', value: { c: 1 }, isNested: true },
     ])
+
+    // Timezone & form-extraction helpers
+    expect(formatDateInTimezone(null, 'America/New_York')).toBe('—')
+    expect(formatDateInTimezone('not-a-date', 'America/New_York')).toBe('not-a-date')
+    expect(formatDateInTimezone(1700000000000, 'America/New_York')).toContain('2023')
+    expect(formatDateInTimezone(1700000000000, 'Invalid/Zone')).toBeTruthy()
+    expect(formatUtcOffset(null)).toBe('')
+    expect(formatUtcOffset(300)).toBe('UTC-5')
+    expect(formatUtcOffset(-330)).toBe('UTC+5:30')
+    expect(extractOrderedFormFields(null, ['demograph'], [], DEMOGRAPHIC_ORDER, DEMOGRAPHIC_LABELS)).toEqual([])
+    expect(extractOrderedFormFields(
+      { demographicForm: { gender: 'Female', custom_note: ['a', 'b'], meta_obj: { x: 1 }, empty_val: '' } },
+      ['demograph'],
+      ['demographicForm'],
+      DEMOGRAPHIC_ORDER,
+      DEMOGRAPHIC_LABELS,
+    )).toEqual([
+      { key: 'gender', label: 'Gender', value: 'Female' },
+      { key: 'custom_note', label: 'Custom Note', value: 'a, b' },
+      { key: 'meta_obj', label: 'Meta Obj', value: '{"x":1}' },
+    ])
+    expect(summarizeBrowserEvents(null)).toEqual([])
+    expect(summarizeBrowserEvents({ browserData: [{ event_type: 'blur' }, { eventType: 'blur' }, { event_type: 'resize' }, {}] })).toEqual([
+      { label: 'blur', value: 2 },
+      { label: 'resize', value: 1 },
+      { label: 'unknown', value: 1 },
+    ])
   })
 
   it('MiniBarChart handles empty, all-zero, vertical hover tooltip, and horizontal footer', async () => {
@@ -848,5 +1142,213 @@ describe('dashboardFormat and chart helpers', () => {
     })
     expect(withStops.text()).toContain('1.2s')
     expect(withStops.text()).toContain('current')
+  })
+
+  it('GeoMapChart handles empty points and single Southern Hemisphere unknown-country point', async () => {
+    const empty = mountComponent(GeoMapChart, { props: { points: [], totalRecords: 0 } })
+    expect(empty.text()).toContain('Showing 0 locations')
+    expect(empty.find('.sd-geo-bars-row').exists()).toBe(false)
+
+    const single = mountComponent(GeoMapChart, {
+      props: {
+        points: [{ lat: -33.86, lon: 151.2, count: 1, label: 'Sydney', countryCode: '', country: '' }],
+        totalRecords: 1,
+        source: 'timezone',
+      },
+    })
+    expect(single.text()).toContain('Showing 1 location')
+    expect(single.text()).toContain('from 1 record')
+    expect(single.text()).toContain('Southern')
+    expect(single.text()).toContain('Unknown')
+    await single.find('.sd-geomap-dot').trigger('mouseenter')
+    expect(single.find('.sd-geomap-tooltip').text()).toContain('Sydney')
+  })
+
+  it('ParticipantInspector maps legacy activity tab to telemetry and styles medium-only flag pill', () => {
+    const wrapper = mountComponent(ParticipantInspector, {
+      props: {
+        projectId: 'p-beta',
+        initialTab: 'activity',
+        record: FULL_RECORD,
+        telemetryFlags: [
+          { code: 'heavy_paste', label: 'Pasting detected', shortLabel: 'Paste', severity: 'medium', detail: '1 paste', description: 'Pasted text.' },
+        ],
+      },
+      global: {
+        stubs: { ParticipantActivityPanel: true },
+      },
+    })
+    const tab = wrapper.findAll('.sd-insp-tabs .sd-tab').find(t => t.text().includes('Telemetry & Signals'))
+    expect(tab.attributes('data-state')).toBe('active')
+    expect(tab.find('.sd-tab-pill.is-warn').text()).toBe('1')
+  })
+
+  it('ParticipantInspector Summary renders Intake-style environment, geolocation, IP matches, and survey forms', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    const wrapper = mountComponent(ParticipantInspector, {
+      props: {
+        projectId: 'p-beta',
+        record: {
+          ...FULL_RECORD,
+          consented: true,
+          done: true,
+          withdrawn: false,
+          recruitmentService: 'prolific',
+          environment: {
+            ipHash: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+            ipMatchCount: 2,
+            ipMatches: [{ id: 'rec-peer', done: true }],
+            browser: { name: 'Safari', version: '17.0' },
+            os: { name: 'iOS', version: '17.0' },
+            language: 'en-US',
+            webdriver: true,
+            geolocation: {
+              source: 'ip',
+              country: 'United States',
+              countryCode: 'US',
+              city: 'New York',
+              regionName: 'New York',
+              lat: 40.7128,
+              lon: -74.006,
+              timezone: 'America/New_York',
+              isp: 'NYU Net',
+              org: 'New York University',
+            },
+          },
+          data: {
+            ...FULL_RECORD.data,
+            verifiedVisibility: true,
+            completionCode: 'COMP-12345-oo',
+            seedID: 'seed-xyz',
+            userTimezone: 'America/New_York',
+            userTimezoneOffset: 300,
+            browserData: [{ event_type: 'blur' }, { event_type: 'resize' }],
+            pageData_demograph: {
+              visit_0: {
+                data: [{ gender: 'Female', country: 'United States', education_level: 'Bachelor', fluent_english: 'Yes' }],
+              },
+            },
+            pageData_device: {
+              visit_0: {
+                data: [{ device_type: 'Smartphone', pointer: 'Touchscreen/Finger', connection: 'Wifi', ai: 'Yes', tools: 'Yes', assistive_technology: 'Yes' }],
+              },
+            },
+            pageData_feedback: {
+              visit_0: {
+                data: [{ difficulty_rating: '2 - Easy', enjoyment_rating: '5 - Fun', feedback: 'Clear instructions', issues: 'None' }],
+              },
+            },
+          },
+        },
+      },
+      global: { stubs: { ParticipantActivityPanel: true } },
+    })
+
+    expect(wrapper.find('.sd-recruit-pill').text()).toBe('prolific')
+    expect(wrapper.find('.sd-flag-strip').text()).toContain('Consented')
+    expect(wrapper.find('.sd-flag-strip').text()).toContain('Done')
+    expect(wrapper.find('.sd-flag-strip').text()).toContain('Verified')
+    expect(wrapper.text()).toContain('Participant Overview')
+    expect(wrapper.text()).toContain('abcdef0123456789…')
+    expect(wrapper.text()).toContain('COMP-12345-oo')
+    expect(wrapper.text()).toContain('seed-xyz')
+    expect(wrapper.text()).toContain('Safari')
+    expect(wrapper.text()).toContain('17.0')
+    expect(wrapper.text()).toContain('iOS')
+    expect(wrapper.text()).toContain('Webdriver detected')
+    expect(wrapper.text()).toContain('United States')
+    expect(wrapper.text()).toContain('New York, New York')
+    expect(wrapper.text()).toContain('NYU Net')
+    expect(wrapper.text()).toContain('New York University')
+    expect(wrapper.text()).toContain('UTC-5')
+    expect(wrapper.text()).toContain('Demographic Survey')
+    expect(wrapper.text()).toContain('Female')
+    expect(wrapper.text()).toContain('Device Survey')
+    expect(wrapper.text()).toContain('Smartphone')
+    expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Mobile')
+    expect(wrapper.find('.sd-insp-badge-row').text()).toContain('AI use')
+    expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Tool use')
+    expect(wrapper.find('.sd-insp-badge-row').text()).toContain('Assistive tech')
+    expect(wrapper.text()).toContain('Feedback Survey')
+    expect(wrapper.text()).toContain('Clear instructions')
+
+    // Copy completion code
+    await wrapper.find('button[title="Copy completion code"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('COMP-12345-oo')
+
+    // Toggle shared IP matches and jump to peer participant
+    await wrapper.find('.sd-match-pill').trigger('click')
+    expect(wrapper.find('.sd-match-list').text()).toContain('rec-peer')
+    await wrapper.find('.sd-match-item.is-link').trigger('click')
+    expect(wrapper.emitted('select-participant')?.[0]).toEqual(['rec-peer'])
+
+    // Single-record IP + timezone-estimate geolocation + unconsented/unverified flags
+    const single = mountComponent(ParticipantInspector, {
+      props: {
+        projectId: 'p-beta',
+        record: {
+          ...FULL_RECORD,
+          consented: false,
+          done: false,
+          withdrawn: false,
+          environment: {
+            ipHash: '1111222233334444',
+            ipMatchCount: 1,
+            ipMatches: [],
+            browser: null,
+            os: null,
+            language: null,
+            webdriver: false,
+            deviceClass: 'tablet',
+            reportedAi: false,
+            reportedTools: true,
+            reportedAssistiveTech: false,
+            geolocation: { source: 'timezone', country: 'United Kingdom', countryCode: 'GB', lat: 51.5, lon: -0.1, timezone: 'Europe/London' },
+          },
+          data: { ...FULL_RECORD.data, verifiedVisibility: false, pageData_device: { visit_0: { data: [{ device_type: 'iPad/Tablet', tools: 'Yes' }] } } },
+        },
+      },
+      global: { stubs: { ParticipantActivityPanel: true } },
+    })
+    expect(single.find('.sd-match-pill.is-static').text()).toBe('1 record')
+    expect(single.text()).toContain('Timezone estimate')
+    expect(single.find('.sd-flag-seg.is-err').text()).toContain('Consented')
+    expect(single.find('.sd-insp-badge-row').text()).toContain('Tablet')
+    expect(single.find('.sd-insp-badge-row').text()).toContain('Tool use')
+  })
+
+  it('DashboardOverview handles singular IP and tracked counts without feedback texts', () => {
+    const wrapper = mountComponent(DashboardOverview, {
+      props: {
+        projectId: 'p-beta',
+        stats: {
+          ...STATS,
+          location: {
+            ...STATS.location,
+            uniqueIps: 1,
+            duplicateIps: 0,
+          },
+          feedback: {
+            difficulty: [{ label: '3', value: 1 }],
+            enjoyment: [],
+            quizAttempts: [],
+            withdrawReasons: [],
+            feedbackTexts: [],
+            issuesTexts: [],
+          },
+          humanDetection: {
+            tracked: 1,
+            flagged: 0,
+            flags: [],
+          },
+        },
+      },
+    })
+    expect(wrapper.text()).toContain('1 unique IP')
+    expect(wrapper.text()).not.toContain('repeated')
+    expect(wrapper.text()).toContain('1 tracked participant')
+    expect(wrapper.find('.sd-fb-texts-grid').exists()).toBe(false)
   })
 })

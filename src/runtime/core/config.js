@@ -131,4 +131,5 @@ export default {
   consoleLogLevels: parseConsoleLogLevels(import.meta.env.VITE_CONSOLE_LOG_LEVELS),
   consoleLogFlushInterval: envNumber(import.meta.env.VITE_CONSOLE_LOG_FLUSH_INTERVAL, 5000),
   consoleLogMaxEntries: envNumber(import.meta.env.VITE_CONSOLE_LOG_MAX_ENTRIES, 1000),
+  captureInteractions: import.meta.env.VITE_CAPTURE_INTERACTIONS !== 'false',
 }

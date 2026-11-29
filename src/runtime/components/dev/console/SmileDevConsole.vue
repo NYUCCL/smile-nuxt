@@ -1,14 +1,15 @@
 <script setup>
-import { Activity, ChevronDown, Database, Settings, Terminal } from 'lucide-vue-next'
+import { Activity, ChevronDown, Database, Settings, SquareTerminal, Terminal } from 'lucide-vue-next'
 /**
  * @fileoverview Main console component for developer mode
- * Provides a tabbed interface for database browsing, log viewing, configuration,
- * and live console/telemetry capture
+ * Provides a tabbed interface for database browsing, narrative log viewing,
+ * configuration, browser console capture, and interaction telemetry.
  */
 
 import ConsoleDatabaseBrowsePanel from './ConsoleDatabaseBrowsePanel.vue'
 import ConsoleLogPanel from './ConsoleLogPanel.vue'
 import ConsoleConfigPanel from './ConsoleConfigPanel.vue'
+import ConsoleBrowserPanel from './ConsoleBrowserPanel.vue'
 import ConsoleTelemetryPanel from './ConsoleTelemetryPanel.vue'
 import useAPI from '../../../composables/useAPI'
 
@@ -25,7 +26,7 @@ const api = useAPI()
     <div class="sd-rail h-full">
       <!-- Top section with tab buttons -->
       <div>
-        <!-- Magnifying glass button - Browse tab -->
+        <!-- Data Explorer tab -->
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -47,7 +48,7 @@ const api = useAPI()
           </Tooltip>
         </TooltipProvider>
 
-        <!-- Book button - Log tab -->
+        <!-- Narrative Log tab -->
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -69,7 +70,7 @@ const api = useAPI()
           </Tooltip>
         </TooltipProvider>
 
-        <!-- Config gear button - Config tab -->
+        <!-- Configuration tab -->
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -91,7 +92,29 @@ const api = useAPI()
           </Tooltip>
         </TooltipProvider>
 
-        <!-- Activity button - Console & Telemetry tab -->
+        <!-- Browser Console tab (#39) -->
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                variant="toolbar"
+                size="icon"
+                class="sd-field w-6 px-0"
+                :class="{
+                  'bg-sd-selected text-sd-selected-fg hover:bg-sd-selected-hover': api.store.dev.consoleBarTab === 'browser',
+                }"
+                @click="api.store.dev.consoleBarTab = 'browser'"
+              >
+                <SquareTerminal class="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              <p>Browser Console</p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
+        <!-- Interaction Telemetry tab (#40) -->
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -108,7 +131,7 @@ const api = useAPI()
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right">
-              <p>Console &amp; Telemetry</p>
+              <p>Interaction Telemetry</p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -141,6 +164,7 @@ const api = useAPI()
         <ConsoleDatabaseBrowsePanel v-if="api.store.dev.consoleBarTab === 'browse'" />
         <ConsoleLogPanel v-if="api.store.dev.consoleBarTab === 'log'" />
         <ConsoleConfigPanel v-if="api.store.dev.consoleBarTab === 'config'" />
+        <ConsoleBrowserPanel v-if="api.store.dev.consoleBarTab === 'browser'" />
         <ConsoleTelemetryPanel v-if="api.store.dev.consoleBarTab === 'telemetry'" />
       </div>
     </div>

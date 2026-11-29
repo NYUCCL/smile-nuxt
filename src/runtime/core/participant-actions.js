@@ -48,6 +48,7 @@ export function resetLocalState(store, baseURL) {
     localStorage.removeItem(store.config.localStorageKey)
     localStorage.removeItem(legacyDataKey(store.config.localStorageKey))
     localStorage.removeItem(`${store.config.localStorageKey}_console_queue`)
+    localStorage.removeItem(`${store.config.localStorageKey}_interaction_queue`)
   }
   if (typeof sessionStorage !== 'undefined') {
     sessionStorage.removeItem(`${store.config.localStorageKey}_console_session`)

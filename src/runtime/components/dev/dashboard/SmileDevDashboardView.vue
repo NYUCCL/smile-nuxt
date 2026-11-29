@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import {
   Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search, User,
-  BarChart3, Users, AlertTriangle, Download,
+  BarChart3, Users, AlertTriangle, Download, Bot, Monitor, Smartphone, Tablet, Sparkles, Accessibility,
 } from 'lucide-vue-next'
 import DashboardOverview from './DashboardOverview.vue'
 import ParticipantInspector from './ParticipantInspector.vue'
@@ -23,7 +23,7 @@ import useSmileStore from '../../../stores/smilestore'
 const store = useSmileStore()
 const WORKSPACE_TABS = new Set(['overview', 'participants', 'errors', 'export'])
 const VIEW_MODES = new Set(['updated', 'branch', 'repo', 'user'])
-const INSPECTOR_TABS = new Set(['summary', 'data', 'logs', 'activity', 'json'])
+const INSPECTOR_TABS = new Set(['summary', 'data', 'logs', 'telemetry', 'playback', 'json'])
 
 /** Active data mode tab ('live' = real participant data, 'test' = dev data). */
 const mode = ref(store.dev.dashboardMode === 'test' ? 'test' : 'live')
@@ -67,6 +67,7 @@ const viewMode = ref(VIEW_MODES.has(store.dev.dashboardViewMode) ? store.dev.das
 /** Participant list filter & sort controls. */
 const recordSearch = ref('')
 const statusFilter = ref('all')
+const deviceFilter = ref('all')
 const sortBy = ref('updated')
 
 const visibleProjects = computed(() => projects.value.filter(p => p.mode === mode.value))
@@ -75,6 +76,10 @@ const testCount = computed(() => projects.value.filter(p => p.mode === 'test').l
 
 const selectedProject = computed(() =>
   projects.value.find(p => p.id === selectedProjectId.value) ?? null,
+)
+
+const selectedRecordRow = computed(() =>
+  records.value.find(r => r.id === selectedRecordId.value) ?? null,
 )
 
 /** Show owner/repo grouping toggles when DB-wide scope is active or multiple repos exist. */
@@ -125,11 +130,26 @@ const filteredRecords = computed(() => {
     if (statusFilter.value === 'errors') {
       if (!r.oversize && !r.lastError && !(r.consoleErrorCount > 0)) return false
     }
+    else if (statusFilter.value === 'flagged') {
+      if (!Array.isArray(r.telemetryFlags) || r.telemetryFlags.length === 0) return false
+    }
     else if (statusFilter.value !== 'all') {
       if (participantStatus(r) !== statusFilter.value) return false
     }
+    if (deviceFilter.value === 'desktop' || deviceFilter.value === 'tablet' || deviceFilter.value === 'mobile') {
+      if (r.deviceClass !== deviceFilter.value) return false
+    }
+    else if (deviceFilter.value === 'non_desktop') {
+      if (r.deviceClass !== 'mobile' && r.deviceClass !== 'tablet') return false
+    }
+    else if (deviceFilter.value === 'ai_tools') {
+      if (!r.reportedAi && !r.reportedTools) return false
+    }
+    else if (deviceFilter.value === 'assistive') {
+      if (!r.reportedAssistiveTech) return false
+    }
     if (!q) return true
-    return [r.id, r.recruitmentService, r.lastError]
+    return [r.id, r.recruitmentService, r.lastError, r.deviceClass]
       .some(v => (v || '').toLowerCase().includes(q))
   })
 
@@ -593,6 +613,7 @@ onMounted(async () => {
             <!-- Overview -->
             <DashboardOverview
               v-if="activeWorkspaceTab === 'overview'"
+              :project-id="selectedProjectId"
               :stats="stats"
               :loading="statsLoading"
               :error="statsError"
@@ -645,7 +666,37 @@ onMounted(async () => {
                         No consent
                       </option>
                       <option value="errors">
-                        Save issues
+                        Save / console errors
+                      </option>
+                      <option value="flagged">
+                        Flagged
+                      </option>
+                    </select>
+                    <select
+                      v-model="deviceFilter"
+                      aria-label="Filter by device or screening"
+                      class="sd-select-native"
+                    >
+                      <option value="all">
+                        All devices
+                      </option>
+                      <option value="desktop">
+                        Desktop
+                      </option>
+                      <option value="tablet">
+                        Tablet
+                      </option>
+                      <option value="mobile">
+                        Mobile
+                      </option>
+                      <option value="non_desktop">
+                        Mobile / Tablet
+                      </option>
+                      <option value="ai_tools">
+                        AI / Tools
+                      </option>
+                      <option value="assistive">
+                        Assistive tech
                       </option>
                     </select>
                     <select
@@ -720,6 +771,50 @@ onMounted(async () => {
                           :class="`is-${participantStatus(record)}`"
                         >{{ statusLabel(participantStatus(record)) }}</span>
                         <span
+                          v-if="record.deviceClass"
+                          class="rec-tag"
+                          :class="record.deviceClass === 'mobile' ? 'is-in_progress' : 'is-device'"
+                          :title="`Device class: ${record.deviceClass}`"
+                        >
+                          <Smartphone
+                            v-if="record.deviceClass === 'mobile'"
+                            class="size-2.5"
+                          />
+                          <Tablet
+                            v-else-if="record.deviceClass === 'tablet'"
+                            class="size-2.5"
+                          />
+                          <Monitor
+                            v-else
+                            class="size-2.5"
+                          />
+                          <span>{{ record.deviceClass === 'mobile' ? 'Mobile' : record.deviceClass === 'tablet' ? 'Tablet' : 'Desktop' }}</span>
+                        </span>
+                        <span
+                          v-if="record.reportedAi"
+                          class="rec-tag is-error"
+                          title="Participant self-reported as AI in device survey"
+                        >
+                          <Sparkles class="size-2.5" />
+                          <span>AI use</span>
+                        </span>
+                        <span
+                          v-if="record.reportedTools"
+                          class="rec-tag is-withdrawn"
+                          title="Participant reported using AI or external tools in device survey"
+                        >
+                          <Sparkles class="size-2.5" />
+                          <span>Tool use</span>
+                        </span>
+                        <span
+                          v-if="record.reportedAssistiveTech"
+                          class="rec-tag is-in_progress"
+                          title="Participant reported using assistive technology in device survey"
+                        >
+                          <Accessibility class="size-2.5" />
+                          <span>Assistive tech</span>
+                        </span>
+                        <span
                           v-if="record.oversize || record.lastError"
                           class="rec-tag is-error"
                           :title="record.lastError || 'Oversize record'"
@@ -729,6 +824,16 @@ onMounted(async () => {
                           class="rec-tag is-error"
                           :title="`${record.consoleErrorCount} console ${record.consoleErrorCount === 1 ? 'error' : 'errors'}`"
                         >{{ record.consoleErrorCount }} err</span>
+                        <span
+                          v-if="(record.telemetryFlags?.length ?? 0) > 0"
+                          class="rec-tag is-clickable"
+                          :class="record.telemetryFlags.some(f => f.severity === 'high') ? 'is-error' : 'is-withdrawn'"
+                          :title="`${record.telemetryFlags.map(f => f.detail ? `${f.label}: ${f.detail}` : f.label || f.shortLabel).join('\n')}\nClick to inspect telemetry & flags`"
+                          @click.stop="selectRecord(record.id, 'telemetry')"
+                        >
+                          <Bot class="size-2.5" />
+                          <span>{{ record.telemetryFlags.length === 1 ? 'Bot flag' : `Bot flag (${record.telemetryFlags.length})` }}</span>
+                        </span>
                       </span>
                     </span>
                   </button>
@@ -741,6 +846,8 @@ onMounted(async () => {
                   :project="selectedProject"
                   :db-info="dbInfo"
                   :record="recordData"
+                  :interaction-summary="selectedRecordRow?.interactionSummary ?? null"
+                  :telemetry-flags="selectedRecordRow?.telemetryFlags ?? []"
                   :loading="recordLoading"
                   :error="recordError"
                   :deleting="deletingRecord"
@@ -1231,6 +1338,7 @@ onMounted(async () => {
 .rec-tag {
   display: inline-flex;
   align-items: center;
+  gap: 0.2rem;
   font-size: 10px;
   line-height: 1.3;
   padding: 0.05rem 0.4rem;
@@ -1258,6 +1366,14 @@ onMounted(async () => {
 .rec-tag.is-error {
   background: var(--sd-error-bg);
   color: var(--sd-error);
+}
+
+.rec-tag.is-clickable {
+  cursor: pointer;
+}
+
+.rec-tag.is-clickable:hover {
+  text-decoration: underline;
 }
 
 .rec-item-meta {

@@ -1,111 +1,49 @@
 <script setup>
 /**
- * @fileoverview Console & Telemetry panel for the dev console bar.
- * Displays live captured browser console entries (#39) and telemetry flush
- * status (plus interaction / DOM replay counters for #40) without storing
- * telemetry inside `participants.data`.
+ * @fileoverview Interaction Telemetry panel for the dev console bar (#40).
+ * Displays live post-consent interaction capture status, active route/visit,
+ * per-modality counters (pointer moves, clicks, center clicks, keys, pastes,
+ * scrolls, blurs, untrusted), DOM replay status, and a live feed of notable
+ * interaction events.
  */
 import { computed, ref } from 'vue'
-import { Check, ChevronDown, ChevronRight, Copy, Trash2 } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import useAPI from '../../../composables/useAPI'
-import { buildAgentDebugPrompt, copyToClipboard, isLongLogMessage, logPreview } from '../dashboard/dashboardFormat.js'
-
-const LEVEL_RANK = { exception: 3, error: 2, warn: 1, log: 0 }
-const rankOf = type => LEVEL_RANK[type] || 0
 
 const api = useAPI()
-const levelFilter = ref('all')
-const sortBy = ref('severity')
-const searchText = ref('')
-const copiedKey = ref(null)
-const expandedKeys = ref(new Set())
+const kindFilter = ref('all')
 
-function isExpanded(key) {
-  return expandedKeys.value.has(key)
-}
-
-function isCollapsed(key, msg) {
-  return isLongLogMessage(msg) && !expandedKeys.value.has(key)
-}
-
-function toggleExpanded(key) {
-  const next = new Set(expandedKeys.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  expandedKeys.value = next
+const EMPTY_COUNTS = {
+  moves: 0,
+  clicks: 0,
+  centerClicks: 0,
+  keys: 0,
+  pastes: 0,
+  copies: 0,
+  scrolls: 0,
+  blurs: 0,
+  untrusted: 0,
 }
 
 const telemetry = computed(() => api.store.browserEphemeral.telemetry)
+const counts = computed(() => telemetry.value.interactionCounts ?? EMPTY_COUNTS)
+const isConsented = computed(() => Boolean(api.store.cookieState.consented && api.store.cookieState.participantId))
 const heightPx = computed(() => `${api.store.dev.consoleBarHeight - 55}px`)
 
-const filteredEntries = computed(() => {
-  const entries = telemetry.value.consoleLogs
-  const q = searchText.value.trim().toLowerCase()
-  const matched = entries.filter((e) => {
-    if (levelFilter.value === 'errors' && e.type !== 'error' && e.type !== 'exception') return false
-    if (levelFilter.value === 'warn_error' && e.type !== 'error' && e.type !== 'exception' && e.type !== 'warn') return false
-    if (levelFilter.value === 'warn' && e.type !== 'warn') return false
-    if (levelFilter.value === 'log' && e.type !== 'log') return false
-    if (q && !String(e.message || '').toLowerCase().includes(q) && !String(e.route || '').toLowerCase().includes(q)) return false
-    return true
-  })
-  if (sortBy.value === 'severity') {
-    return [...matched].sort((a, b) => rankOf(b.type) - rankOf(a.type) || b.time - a.time)
-  }
-  return [...matched].sort((a, b) => b.time - a.time)
+const recentEvents = computed(() => {
+  const list = telemetry.value.interactionRecent || []
+  const filtered = kindFilter.value === 'all'
+    ? list
+    : list.filter(ev => ev.kind === kindFilter.value)
+  return [...filtered].reverse()
 })
 
 function formatTime(ts) {
   return new Date(ts).toLocaleTimeString('en-US', { hour12: false })
 }
 
-function clearLocalView() {
-  telemetry.value.consoleLogs.splice(0, telemetry.value.consoleLogs.length)
-}
-
-function buildLivePrompt(entries, filterSummary) {
-  const store = api.store
-  const gh = store.config?.github || {}
-  const mode = store.config?.mode === 'production' ? 'live' : 'test'
-  return buildAgentDebugPrompt({
-    project: {
-      id: `${gh.owner || 'local'}:${gh.repoName || 'experiment'}:${gh.branch || 'main'}:${mode}`,
-      owner: gh.owner,
-      repo: gh.repoName,
-      branch: gh.branch,
-      mode,
-    },
-    participant: {
-      id: store.cookieState?.participantId || null,
-      consented: store.cookieState?.consented,
-      done: store.cookieState?.done,
-      withdrawn: store.cookieState?.withdrawn,
-      recruitmentService: store.data?.recruitmentService,
-      currentRoute: store.cookieState?.lastRoute,
-      syncStatus: store.browserEphemeral?.sync?.status,
-      data: store.data,
-    },
-    entries,
-    filterSummary,
-  })
-}
-
-async function copyPrompt(key, prompt) {
-  if (await copyToClipboard(prompt)) {
-    copiedKey.value = key
-    setTimeout(() => {
-      if (copiedKey.value === key) copiedKey.value = null
-    }, 1500)
-  }
-}
-
-async function copyForAgent() {
-  const summary = `level=${levelFilter.value}, sort=${sortBy.value}${searchText.value.trim() ? `, search="${searchText.value.trim()}"` : ''}`
-  await copyPrompt('all', buildLivePrompt(filteredEntries.value, summary))
-}
-
-async function copySingleForAgent(entry, key) {
-  await copyPrompt(key, buildLivePrompt([entry], 'single log entry'))
+function clearRecent() {
+  telemetry.value.interactionRecent.splice(0, telemetry.value.interactionRecent.length)
 }
 </script>
 
@@ -115,90 +53,70 @@ async function copySingleForAgent(entry, key) {
       <div class="sd-tel-status">
         <span
           class="sd-tel-dot"
-          :class="telemetry.consoleActive ? 'is-active' : 'is-off'"
+          :class="telemetry.interactionActive ? 'is-active' : 'is-off'"
         />
         <span class="sd-tel-stat">
-          Console: <strong>{{ telemetry.consoleActive ? 'Capturing' : 'Off' }}</strong>
-        </span>
-        <span class="sd-tel-chip">
-          {{ telemetry.consoleLogs.length }} entries · {{ telemetry.consoleBatchesSent }} {{ telemetry.consoleBatchesSent === 1 ? 'batch' : 'batches' }} saved
+          Telemetry: <strong>{{ telemetry.interactionActive ? 'Recording' : 'Idle' }}</strong>
         </span>
         <span
-          v-if="telemetry.consolePending > 0"
-          class="sd-tel-chip is-warn"
-        >
-          {{ telemetry.consolePending }} pending
-        </span>
-        <span
-          v-if="telemetry.interactionChunksSent > 0 || telemetry.interactionEvents > 0"
+          v-if="telemetry.interactionActive && telemetry.interactionRoute"
           class="sd-tel-chip"
         >
-          Interactions: {{ telemetry.interactionEvents }} ({{ telemetry.interactionChunksSent }} chunks)
+          {{ telemetry.interactionRoute }}<template v-if="telemetry.interactionVisit > 0"> #{{ telemetry.interactionVisit }}</template>
+        </span>
+        <span class="sd-tel-chip">
+          {{ telemetry.interactionEvents }} events · {{ telemetry.interactionChunksSent }} {{ telemetry.interactionChunksSent === 1 ? 'chunk' : 'chunks' }} saved
+        </span>
+        <span
+          v-if="telemetry.interactionPending > 0"
+          class="sd-tel-chip is-warn"
+        >
+          {{ telemetry.interactionPending }} pending
+        </span>
+        <span
+          v-if="telemetry.domReplayActive || telemetry.domReplayChunksSent > 0"
+          class="sd-tel-chip is-info"
+        >
+          DOM replay: {{ telemetry.domReplayChunksSent }} chunks
         </span>
       </div>
 
       <div class="sd-tel-controls">
-        <input
-          v-model="searchText"
-          type="text"
-          placeholder="Filter console…"
-          aria-label="Filter telemetry console logs"
-          class="sd-tel-input"
-        >
         <select
-          v-model="levelFilter"
-          aria-label="Filter telemetry log level"
+          v-model="kindFilter"
+          aria-label="Filter telemetry event kind"
           class="sd-tel-select"
         >
           <option value="all">
-            All levels
+            All events
           </option>
-          <option value="warn_error">
-            Warnings &amp; errors
+          <option value="click">
+            Clicks
           </option>
-          <option value="errors">
-            Errors &amp; exceptions
+          <option value="paste">
+            Pastes
           </option>
-          <option value="warn">
-            Warnings
+          <option value="copy">
+            Copies
           </option>
-          <option value="log">
-            Logs
+          <option value="step">
+            Step markers
           </option>
-        </select>
-        <select
-          v-model="sortBy"
-          aria-label="Sort telemetry console logs"
-          class="sd-tel-select"
-        >
-          <option value="severity">
-            Errors &amp; warnings first
+          <option value="blur">
+            Blurs
           </option>
-          <option value="newest">
-            Newest first
+          <option value="visibility">
+            Visibility
+          </option>
+          <option value="layout">
+            Layout snapshots
           </option>
         </select>
-        <button
-          type="button"
-          class="sd-tel-clear sd-tel-agent"
-          title="Copy a debugging prompt with subject context and all visible console logs matching the current filter"
-          @click="copyForAgent"
-        >
-          <Check
-            v-if="copiedKey === 'all'"
-            class="size-3"
-          />
-          <Copy
-            v-else
-            class="size-3"
-          />
-          <span>{{ copiedKey === 'all' ? 'Copied' : 'Copy for my agent' }}</span>
-        </button>
         <button
           type="button"
           class="sd-tel-clear"
-          title="Clear local view (does not delete saved logs)"
-          @click="clearLocalView"
+          title="Clear live event feed (does not delete saved telemetry)"
+          @click="clearRecent"
         >
           <Trash2 class="size-3" />
           <span>Clear</span>
@@ -210,76 +128,64 @@ async function copySingleForAgent(entry, key) {
       class="sd-tel-scroll"
       :style="{ height: heightPx }"
     >
+      <div class="sd-tel-counters">
+        <span class="sd-counter">Moves: <strong>{{ counts.moves }}</strong></span>
+        <span class="sd-counter">Clicks: <strong>{{ counts.clicks }}</strong></span>
+        <span class="sd-counter">Center clicks: <strong>{{ counts.centerClicks }}</strong></span>
+        <span class="sd-counter">Keys: <strong>{{ counts.keys }}</strong></span>
+        <span class="sd-counter">Scrolls: <strong>{{ counts.scrolls }}</strong></span>
+        <span class="sd-counter">Pastes: <strong>{{ counts.pastes }}</strong></span>
+        <span class="sd-counter">Copies: <strong>{{ counts.copies ?? 0 }}</strong></span>
+        <span class="sd-counter">Blurs: <strong>{{ counts.blurs }}</strong></span>
+        <span
+          class="sd-counter"
+          :class="{ 'is-error': counts.untrusted > 0 }"
+        >Untrusted: <strong>{{ counts.untrusted }}</strong></span>
+      </div>
+
       <p
-        v-if="telemetry.consoleLogs.length === 0"
+        v-if="recentEvents.length === 0"
         class="sd-tel-empty"
       >
-        <template v-if="telemetry.consoleActive">
-          No browser console logs captured in this tab yet. Console output and uncaught exceptions are saved to the
-          <code>console_logs</code> table and appear here as they happen.
+        <template v-if="telemetry.interactionActive">
+          No notable interaction events recorded yet. High-frequency pointer moves are counted above; clicks, pastes,
+          step markers, focus/visibility switches, and wireframe snapshots appear here.
+        </template>
+        <template v-else-if="api.store.config?.captureInteractions === false">
+          Interaction telemetry is disabled (<code>VITE_CAPTURE_INTERACTIONS=false</code>).
+        </template>
+        <template v-else-if="!isConsented">
+          Waiting for participant consent. Lightweight interaction telemetry starts automatically once consented.
+        </template>
+        <template v-else-if="api.store.browserEphemeral.otherTab">
+          Paused because another tab took over this participant session.
         </template>
         <template v-else>
-          Console capture is disabled (<code>VITE_CAPTURE_CONSOLE_LOGS=false</code>).
+          Idle on this view. Capture pauses on views with <code>meta.captureInteractions: false</code> (or if the dev server needs a restart to load the tracker plugin).
         </template>
       </p>
-      <p
-        v-else-if="filteredEntries.length === 0"
-        class="sd-tel-empty"
-      >
-        No captured console entries match the current filter.
-      </p>
+
       <ul
         v-else
         class="sd-tel-list"
       >
         <li
-          v-for="(entry, idx) in filteredEntries"
-          :key="`${entry.time}-${idx}`"
+          v-for="(ev, idx) in recentEvents"
+          :key="`${ev.time}-${idx}`"
           class="sd-tel-row"
-          :class="`is-${entry.type}`"
+          :class="{ 'is-untrusted': !ev.trusted, [`is-${ev.kind}`]: true }"
         >
-          <button
-            v-if="isLongLogMessage(entry.message)"
-            type="button"
-            class="sd-tel-icon-btn"
-            :aria-label="isExpanded(`${entry.time}-${idx}`) ? 'Collapse log message' : 'Expand log message'"
-            @click="toggleExpanded(`${entry.time}-${idx}`)"
-          >
-            <ChevronDown
-              v-if="isExpanded(`${entry.time}-${idx}`)"
-              class="size-3"
-            />
-            <ChevronRight
-              v-else
-              class="size-3"
-            />
-          </button>
-          <span class="sd-tel-time">{{ formatTime(entry.time) }}</span>
-          <span class="sd-tel-level">{{ entry.type }}</span>
+          <span class="sd-tel-time">{{ formatTime(ev.time) }}</span>
+          <span class="sd-tel-kind">{{ ev.kind }}</span>
           <span
-            v-if="entry.route"
+            v-if="ev.route"
             class="sd-tel-route"
-          >{{ entry.route }}</span>
+          >{{ ev.route }}</span>
+          <span class="sd-tel-msg">{{ ev.detail }}</span>
           <span
-            class="sd-tel-msg"
-            :class="{ 'is-collapsed': isCollapsed(`${entry.time}-${idx}`, entry.message) }"
-          >{{ isCollapsed(`${entry.time}-${idx}`, entry.message) ? logPreview(entry.message) : entry.message }}</span>
-          <button
-            type="button"
-            class="sd-tel-icon-btn"
-            title="Copy this log entry for my agent"
-            aria-label="Copy this log entry for my agent"
-            @click="copySingleForAgent(entry, `${entry.time}-${idx}`)"
-          >
-            <Check
-              v-if="copiedKey === `${entry.time}-${idx}`"
-              class="size-3"
-            />
-            <Copy
-              v-else
-              class="size-3"
-            />
-          </button>
+            v-if="!ev.trusted"
+            class="sd-untrusted-tag"
+          >untrusted</span>
         </li>
       </ul>
     </div>
@@ -342,7 +248,11 @@ async function copySingleForAgent(entry, key) {
   color: var(--sd-warn);
 }
 
-.sd-tel-input,
+.sd-tel-chip.is-info {
+  background: var(--sd-info-bg);
+  color: var(--sd-info);
+}
+
 .sd-tel-select,
 .sd-tel-clear {
   height: 1.5rem;
@@ -354,22 +264,12 @@ async function copySingleForAgent(entry, key) {
   color: var(--sd-text);
 }
 
-.sd-tel-input {
-  width: 9rem;
-}
-
 .sd-tel-clear {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 0.25rem;
-  white-space: nowrap;
   color: var(--sd-text-muted);
   cursor: pointer;
-}
-
-.sd-tel-agent {
-  min-width: 8.75rem;
 }
 
 .sd-tel-clear:hover {
@@ -382,6 +282,27 @@ async function copySingleForAgent(entry, key) {
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--sd-bg);
+}
+
+.sd-tel-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-panel);
+  font-size: 11px;
+  color: var(--sd-text-muted);
+}
+
+.sd-counter strong {
+  color: var(--sd-text);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-counter.is-error strong {
+  color: var(--sd-error);
 }
 
 .sd-tel-empty {
@@ -414,13 +335,14 @@ async function copySingleForAgent(entry, key) {
   box-sizing: border-box;
 }
 
-.sd-tel-row.is-error,
-.sd-tel-row.is-exception {
+.sd-tel-row.is-untrusted {
   background: var(--sd-log-error-bg);
   border-left-color: var(--sd-log-error);
 }
 
-.sd-tel-row.is-warn {
+.sd-tel-row.is-paste,
+.sd-tel-row.is-copy,
+.sd-tel-row.is-blur {
   background: var(--sd-log-warn-bg);
   border-left-color: var(--sd-log-warn);
 }
@@ -431,21 +353,12 @@ async function copySingleForAgent(entry, key) {
   flex: 0 0 auto;
 }
 
-.sd-tel-level {
+.sd-tel-kind {
   text-transform: uppercase;
   font-size: 9.5px;
   font-weight: 600;
   color: var(--sd-text-muted);
   flex: 0 0 auto;
-}
-
-.sd-tel-row.is-error .sd-tel-level,
-.sd-tel-row.is-exception .sd-tel-level {
-  color: var(--sd-log-error);
-}
-
-.sd-tel-row.is-warn .sd-tel-level {
-  color: var(--sd-log-warn);
 }
 
 .sd-tel-route {
@@ -458,32 +371,18 @@ async function copySingleForAgent(entry, key) {
 }
 
 .sd-tel-msg {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
   flex: 1 1 0;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.sd-tel-msg.is-collapsed {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sd-tel-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.1rem;
-  border-radius: 3px;
-  color: var(--sd-text-muted);
-  cursor: pointer;
+.sd-untrusted-tag {
+  font-size: 9.5px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--sd-error-bg);
+  color: var(--sd-error);
+  font-weight: 600;
   flex: 0 0 auto;
-}
-
-.sd-tel-icon-btn:hover {
-  background: var(--sd-hover);
-  color: var(--sd-text);
 }
 </style>

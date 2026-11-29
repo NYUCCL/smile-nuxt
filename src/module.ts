@@ -279,6 +279,8 @@ export default defineNuxtModule<ModuleOptions>({
     addPlugin(resolver.resolve('./runtime/plugins/preload.client'))
     // 6. console-capture: optional client console/exception capture (#39, needs timeline/config)
     addPlugin(resolver.resolve('./runtime/plugins/console-capture.client'))
+    // 7. interaction-tracker: lightweight post-consent interaction telemetry (#40, needs timeline & store-sync)
+    addPlugin(resolver.resolve('./runtime/plugins/interaction-tracker.client'), { append: true })
 
     // Register global navigation guard middleware
     addRouteMiddleware({

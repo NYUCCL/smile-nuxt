@@ -1,9 +1,21 @@
 import type { JsonObject } from './participant-save'
 import { isJsonObject } from './participant-save'
+import { evaluateHumanFlags } from '../../core/telemetry/features.js'
 
 export interface BarItem {
   label: string
   value: number
+}
+
+export interface GeoPoint {
+  lat: number
+  lon: number
+  label: string
+  count: number
+  country?: string
+  countryCode?: string
+  regionName?: string
+  city?: string
 }
 
 export interface RouteDurationStat {
@@ -11,6 +23,19 @@ export interface RouteDurationStat {
   count: number
   medianMs: number
   data: BarItem[]
+}
+
+export interface InteractionAggregateRow {
+  eventCount: number
+  moveCount: number
+  clickCount: number
+  centerClickCount: number
+  keyCount: number
+  pasteCount: number
+  copyCount?: number
+  untrustedCount: number
+  blurCount: number
+  hiddenMs: number
 }
 
 export interface ParticipantRowForStats {
@@ -29,6 +54,7 @@ export interface ParticipantRowForStats {
   updatedAt: Date
   data: unknown
   privateData?: unknown
+  interactions?: InteractionAggregateRow | null
 }
 
 export interface ProjectStats {
@@ -53,18 +79,46 @@ export interface ProjectStats {
     age: BarItem[]
     gender: BarItem[]
     englishFluency: BarItem[]
+    education: BarItem[]
     income: BarItem[]
     race: BarItem[]
+    hispanic: BarItem[]
+    colorBlind: BarItem[]
   }
   device: {
     os: BarItem[]
     browser: BarItem[]
     deviceType: BarItem[]
     pointer: BarItem[]
+    connection: BarItem[]
+    connectionQuality: BarItem[]
+    assistiveTech: BarItem[]
+    tools: BarItem[]
     webdriver: BarItem[]
     aiSelfReport: BarItem[]
   }
+  location: {
+    countries: BarItem[]
+    timezones: BarItem[]
+    languages: BarItem[]
+    uniqueIps: number
+    duplicateIps: number
+    points: GeoPoint[]
+  }
+  feedback: {
+    difficulty: BarItem[]
+    enjoyment: BarItem[]
+    quizAttempts: BarItem[]
+    withdrawReasons: BarItem[]
+    feedbackTexts: Array<{ text: string, participantId: string }>
+    issuesTexts: Array<{ text: string, participantId: string }>
+  }
   routeDurations: RouteDurationStat[]
+  humanDetection: {
+    tracked: number
+    flagged: number
+    flags: BarItem[]
+  }
   problems: Array<{
     id: string
     oversize: boolean
@@ -75,6 +129,193 @@ export interface ProjectStats {
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** Approximate coordinates and country info for common IANA timezones (fallback when IP geolocation is unavailable). */
+export const TIMEZONE_COORDS: Record<string, [number, number, string, string]> = {
+  'America/New_York': [40.7, -74.0, 'United States', 'US'],
+  'America/Detroit': [42.3, -83.0, 'United States', 'US'],
+  'America/Toronto': [43.7, -79.4, 'Canada', 'CA'],
+  'America/Chicago': [41.9, -87.6, 'United States', 'US'],
+  'America/Denver': [39.7, -105.0, 'United States', 'US'],
+  'America/Phoenix': [33.4, -112.1, 'United States', 'US'],
+  'America/Los_Angeles': [34.1, -118.2, 'United States', 'US'],
+  'America/Vancouver': [49.3, -123.1, 'Canada', 'CA'],
+  'America/Anchorage': [61.2, -149.9, 'United States', 'US'],
+  'Pacific/Honolulu': [21.3, -157.8, 'United States', 'US'],
+  'America/Mexico_City': [19.4, -99.1, 'Mexico', 'MX'],
+  'America/Bogota': [4.7, -74.1, 'Colombia', 'CO'],
+  'America/Lima': [-12.0, -77.0, 'Peru', 'PE'],
+  'America/Sao_Paulo': [-23.6, -46.6, 'Brazil', 'BR'],
+  'America/Argentina/Buenos_Aires': [-34.6, -58.4, 'Argentina', 'AR'],
+  'America/Santiago': [-33.4, -70.7, 'Chile', 'CL'],
+  'Europe/London': [51.5, -0.1, 'United Kingdom', 'GB'],
+  'Europe/Dublin': [53.3, -6.3, 'Ireland', 'IE'],
+  'Europe/Lisbon': [38.7, -9.1, 'Portugal', 'PT'],
+  'Europe/Paris': [48.9, 2.4, 'France', 'FR'],
+  'Europe/Berlin': [52.5, 13.4, 'Germany', 'DE'],
+  'Europe/Amsterdam': [52.4, 4.9, 'Netherlands', 'NL'],
+  'Europe/Madrid': [40.4, -3.7, 'Spain', 'ES'],
+  'Europe/Rome': [41.9, 12.5, 'Italy', 'IT'],
+  'Europe/Zurich': [47.4, 8.5, 'Switzerland', 'CH'],
+  'Europe/Stockholm': [59.3, 18.1, 'Sweden', 'SE'],
+  'Europe/Warsaw': [52.2, 21.0, 'Poland', 'PL'],
+  'Europe/Athens': [38.0, 23.7, 'Greece', 'GR'],
+  'Europe/Istanbul': [41.0, 29.0, 'Turkey', 'TR'],
+  'Africa/Cairo': [30.0, 31.2, 'Egypt', 'EG'],
+  'Africa/Johannesburg': [-26.2, 28.0, 'South Africa', 'ZA'],
+  'Africa/Lagos': [6.5, 3.4, 'Nigeria', 'NG'],
+  'Asia/Jerusalem': [31.8, 35.2, 'Israel', 'IL'],
+  'Asia/Dubai': [25.2, 55.3, 'United Arab Emirates', 'AE'],
+  'Asia/Kolkata': [22.6, 88.4, 'India', 'IN'],
+  'Asia/Calcutta': [22.6, 88.4, 'India', 'IN'],
+  'Asia/Bangkok': [13.8, 100.5, 'Thailand', 'TH'],
+  'Asia/Singapore': [1.4, 103.8, 'Singapore', 'SG'],
+  'Asia/Hong_Kong': [22.3, 114.2, 'Hong Kong', 'HK'],
+  'Asia/Shanghai': [31.2, 121.5, 'China', 'CN'],
+  'Asia/Taipei': [25.0, 121.5, 'Taiwan', 'TW'],
+  'Asia/Seoul': [37.6, 127.0, 'South Korea', 'KR'],
+  'Asia/Tokyo': [35.7, 139.7, 'Japan', 'JP'],
+  'Australia/Sydney': [-33.9, 151.2, 'Australia', 'AU'],
+  'Australia/Melbourne': [-37.8, 145.0, 'Australia', 'AU'],
+  'Pacific/Auckland': [-36.8, 174.8, 'New Zealand', 'NZ'],
+}
+
+/** Whether a string looks like a routable public IPv4 or IPv6 address. */
+export function isPublicIp(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false
+  const ip = raw.trim()
+  if (!ip || ip === 'unknown') return false
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (a === 10 || a === 127 || a === 0) return false
+    if (a === 192 && b === 168) return false
+    if (a === 172 && b >= 16 && b <= 31) return false
+    if (a === 169 && b === 254) return false
+    return a <= 255 && b <= 255 && Number(v4[3]) <= 255 && Number(v4[4]) <= 255
+  }
+  if (ip.includes(':')) {
+    const lower = ip.toLowerCase()
+    return lower !== '::1' && !lower.startsWith('fe80:') && !lower.startsWith('fc') && !lower.startsWith('fd')
+  }
+  return false
+}
+
+export interface ParticipantDeviceFlags {
+  deviceClass: 'desktop' | 'tablet' | 'mobile' | null
+  reportedAi: boolean
+  reportedTools: boolean
+  reportedAssistiveTech: boolean
+}
+
+function isYesValue(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'yes'
+}
+
+/**
+ * Classifies a participant's device form factor (`desktop`, `tablet`, or
+ * `mobile`) from their self-reported device survey (falling back to
+ * `userAgent`) and extracts self-reported AI, tools, and assistive-technology
+ * flags when present.
+ */
+export function classifyParticipantDevice(
+  data: unknown,
+  userAgent?: unknown,
+): ParticipantDeviceFlags {
+  const dataObj = isJsonObject(data) ? data : {}
+  const dev = getLatestForm(dataObj, ['device', 'device_survey', 'browser'], 'deviceForm')
+
+  let deviceClass: 'desktop' | 'tablet' | 'mobile' | null = null
+  const rawType = typeof dev?.device_type === 'string'
+    ? dev.device_type
+    : typeof dev?.device === 'string'
+      ? dev.device
+      : typeof dev?.deviceType === 'string'
+        ? dev.deviceType
+        : ''
+
+  if (rawType) {
+    if (/smartphone|phone|mobile/i.test(rawType)) deviceClass = 'mobile'
+    else if (/ipad|tablet/i.test(rawType)) deviceClass = 'tablet'
+    else if (/desktop|laptop/i.test(rawType)) deviceClass = 'desktop'
+  }
+
+  if (!deviceClass && typeof userAgent === 'string' && userAgent) {
+    if (/iPad|Tablet|PlayBook|Silk/i.test(userAgent) || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent))) {
+      deviceClass = 'tablet'
+    }
+    else if (/iPhone|iPod|Mobile|Android/i.test(userAgent)) {
+      deviceClass = 'mobile'
+    }
+    else if (/Macintosh|Mac OS X|Windows|Linux|CrOS/i.test(userAgent)) {
+      deviceClass = 'desktop'
+    }
+  }
+
+  return {
+    deviceClass,
+    reportedAi: isYesValue(dev?.ai ?? dev?.aiSelfReport),
+    reportedTools: isYesValue(dev?.tools ?? dev?.aiUsage),
+    reportedAssistiveTech: isYesValue(dev?.assistive_technology ?? dev?.assistiveTech),
+  }
+}
+
+export function parseUserAgent(ua: unknown): {
+  os?: string
+  osVersion?: string
+  browser?: string
+  browserVersion?: string
+} {
+  if (typeof ua !== 'string' || !ua) return {}
+  let os: string | undefined
+  let osVersion: string | undefined
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    os = 'iOS'
+    const m = /OS (\d+[._]\d+)/i.exec(ua)
+    if (m) osVersion = m[1]!.replace(/_/g, '.')
+  }
+  else if (/Android/i.test(ua)) {
+    os = 'Android'
+    const m = /Android (\d+(?:\.\d+)?)/i.exec(ua)
+    if (m) osVersion = m[1]
+  }
+  else if (/Mac OS X|Macintosh/i.test(ua)) {
+    os = 'macOS'
+    const m = /Mac OS X (\d+[._]\d+(?:[._]\d+)?)/i.exec(ua)
+    if (m) osVersion = m[1]!.replace(/_/g, '.')
+  }
+  else if (/Windows/i.test(ua)) {
+    os = 'Windows'
+    const m = /Windows NT (\d+\.\d+)/i.exec(ua)
+    if (m) osVersion = m[1] === '10.0' ? '10/11' : m[1]
+  }
+  else if (/CrOS/i.test(ua)) {
+    os = 'ChromeOS'
+  }
+  else if (/Linux/i.test(ua)) {
+    os = 'Linux'
+  }
+
+  let browser: string | undefined
+  let browserVersion: string | undefined
+  const matchBrowser = (re: RegExp, name: string) => {
+    const m = re.exec(ua)
+    if (!m) return false
+    browser = name
+    browserVersion = m[1]
+    return true
+  }
+  if (!matchBrowser(/Edg\/(\d+(?:\.\d+)?)/i, 'Edge')
+    && !matchBrowser(/(?:OPR|Opera)\/(\d+(?:\.\d+)?)/i, 'Opera')
+    && !matchBrowser(/Firefox\/(\d+(?:\.\d+)?)/i, 'Firefox')
+    && !matchBrowser(/Chrome\/(\d+(?:\.\d+)?)/i, 'Chrome')
+    && /Safari\//i.test(ua)) {
+    browser = 'Safari'
+    const m = /Version\/(\d+(?:\.\d+)?)/i.exec(ua)
+    if (m) browserVersion = m[1]
+  }
+  return { os, osVersion, browser, browserVersion }
+}
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null
@@ -201,17 +442,39 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
   const ageCounts = new Map<string, number>()
   const genderCounts = new Map<string, number>()
   const englishCounts = new Map<string, number>()
+  const educationCounts = new Map<string, number>()
   const incomeCounts = new Map<string, number>()
   const raceCounts = new Map<string, number>()
+  const hispanicCounts = new Map<string, number>()
+  const colorBlindCounts = new Map<string, number>()
 
   const osCounts = new Map<string, number>()
   const browserCounts = new Map<string, number>()
   const deviceTypeCounts = new Map<string, number>()
   const pointerCounts = new Map<string, number>()
+  const connectionCounts = new Map<string, number>()
+  const connectionQualityCounts = new Map<string, number>()
+  const assistiveTechCounts = new Map<string, number>()
+  const toolsCounts = new Map<string, number>()
   const webdriverCounts = new Map<string, number>()
   const aiSelfReportCounts = new Map<string, number>()
 
+  const countryCounts = new Map<string, number>()
+  const timezoneCounts = new Map<string, number>()
+  const languageCounts = new Map<string, number>()
+  const ipCounts = new Map<string, number>()
+
+  const difficultyCounts = new Map<string, number>()
+  const enjoymentCounts = new Map<string, number>()
+  const quizAttemptCounts = new Map<string, number>()
+  const withdrawReasonCounts = new Map<string, number>()
+  const feedbackTexts: Array<{ text: string, participantId: string }> = []
+  const issuesTexts: Array<{ text: string, participantId: string }> = []
+
   const routeDeltaMap = new Map<string, number[]>()
+  const flagCounts = new Map<string, number>()
+  let trackedParticipants = 0
+  let flaggedParticipants = 0
   const problems: ProjectStats['problems'] = []
 
   for (const row of rows) {
@@ -274,16 +537,27 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
     if (demo) {
       bump(ageCounts, ageBucket(demo.age ?? demo.dob))
       bump(genderCounts, demo.gender)
-      bump(englishCounts, demo.fluency ?? demo.english_fluency ?? demo.englishFluency)
+      bump(englishCounts, demo.fluent_english ?? demo.fluency ?? demo.english_fluency ?? demo.englishFluency)
+      bump(educationCounts, demo.education_level ?? demo.education)
       bump(incomeCounts, demo.income ?? demo.household_income)
       bump(raceCounts, demo.race)
+      bump(hispanicCounts, demo.hispanic)
+      bump(colorBlindCounts, demo.color_blind ?? demo.colorBlind)
+      bump(countryCounts, demo.country)
     }
 
-    // Device / environment
+    // Location & timezone
+    bump(timezoneCounts, data.userTimezone)
+
+    // Device / environment (supports built-in DeviceSurveyView field names)
     const dev = getLatestForm(data, ['device', 'device_survey'], 'deviceForm')
     if (dev) {
-      bump(deviceTypeCounts, dev.device ?? dev.deviceType)
+      bump(deviceTypeCounts, dev.device_type ?? dev.device ?? dev.deviceType)
       bump(pointerCounts, dev.pointer ?? dev.inputDevice)
+      bump(connectionCounts, dev.connection)
+      bump(connectionQualityCounts, dev.connection_quality)
+      bump(assistiveTechCounts, dev.assistive_technology)
+      bump(toolsCounts, dev.tools)
       bump(aiSelfReportCounts, dev.ai ?? dev.aiUsage ?? dev.aiSelfReport)
       bump(osCounts, dev.os)
       bump(browserCounts, dev.browser)
@@ -291,10 +565,56 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
 
     const fp = isJsonObject(priv.browserFingerprint) ? priv.browserFingerprint : null
     if (fp) {
-      if (!dev?.os) bump(osCounts, fp.os ?? fp.platform)
-      if (!dev?.browser) bump(browserCounts, fp.browser)
+      const parsedUa = parseUserAgent(fp.userAgent)
+      if (!dev?.os) bump(osCounts, fp.os ?? fp.platform ?? parsedUa.os)
+      if (!dev?.browser) bump(browserCounts, fp.browser ?? parsedUa.browser)
+      bump(languageCounts, fp.language)
+      if (isPublicIp(fp.ip)) {
+        const ip = String(fp.ip).trim()
+        ipCounts.set(ip, (ipCounts.get(ip) || 0) + 1)
+      }
       if (typeof fp.webdriver === 'boolean') {
         bump(webdriverCounts, fp.webdriver ? 'true' : 'false')
+      }
+    }
+
+    // Task feedback (TaskFeedbackSurveyView)
+    const fb = getLatestForm(data, ['feedback', 'task_feedback'], 'feedbackForm')
+    if (fb) {
+      bump(difficultyCounts, fb.difficulty_rating ?? fb.difficulty)
+      bump(enjoymentCounts, fb.enjoyment_rating ?? fb.enjoyment)
+      if (typeof fb.feedback === 'string' && fb.feedback.trim()) {
+        feedbackTexts.push({ text: fb.feedback.trim(), participantId: row.id })
+      }
+      if (typeof fb.issues === 'string' && fb.issues.trim()) {
+        issuesTexts.push({ text: fb.issues.trim(), participantId: row.id })
+      }
+    }
+
+    // Instructions quiz attempts (InstructionsQuiz)
+    const quiz = getLatestForm(data, ['quiz', 'instructions_quiz'])
+    if (quiz && isJsonObject(quiz.persist) && typeof quiz.persist.attempts === 'number' && quiz.persist.attempts > 0) {
+      const a = quiz.persist.attempts
+      bump(quizAttemptCounts, a >= 3 ? '3+ attempts' : `${a} ${a === 1 ? 'attempt' : 'attempts'}`)
+    }
+
+    // Withdraw reasons (WithdrawView -> privateData.withdrawData)
+    if (isJsonObject(priv.withdrawData) && Array.isArray(priv.withdrawData.reasons)) {
+      for (const reason of priv.withdrawData.reasons) bump(withdrawReasonCounts, reason)
+    }
+
+    // Human-detection flags from interaction aggregates + webdriver
+    const inter = row.interactions ?? null
+    const webdriver = fp?.webdriver === true
+    if (inter) trackedParticipants += 1
+    if (inter || webdriver) {
+      const triggered = evaluateHumanFlags({
+        ...(inter || {}),
+        webdriver,
+      })
+      if (triggered.length > 0) {
+        flaggedParticipants += 1
+        for (const f of triggered) bump(flagCounts, f.label)
       }
     }
 
@@ -326,8 +646,29 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
     route,
     count: deltas.length,
     medianMs: median(deltas) ?? 0,
-    data: buildHistogram(deltas.map(ms => ms / 1000), 'sec', 16),
+    data: buildHistogram(deltas.map(ms => ms / 1000), 'sec', 12),
   }))
+
+  let duplicateIps = 0
+  for (const n of ipCounts.values()) {
+    if (n > 1) duplicateIps += 1
+  }
+  const timezonePoints: GeoPoint[] = []
+  for (const [tz, count] of timezoneCounts.entries()) {
+    const coords = TIMEZONE_COORDS[tz]
+    if (coords) {
+      timezonePoints.push({
+        lat: coords[0],
+        lon: coords[1],
+        label: tz,
+        city: tz.split('/').pop()?.replace(/_/g, ' '),
+        country: coords[2],
+        countryCode: coords[3],
+        count,
+      })
+    }
+  }
+  timezonePoints.sort((a, b) => b.count - a.count)
 
   const ageOrder = ['<18', '18–24', '25–34', '35–44', '45–54', '55–64', '65+']
   const orderedAge: BarItem[] = []
@@ -353,25 +694,53 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
     },
     dayOfWeek: DAYS.map((label, i) => ({ label, value: dayCounts[i]! })),
     hourOfDay: Array.from({ length: 24 }, (_, h) => ({ label: String(h), value: hourCounts[h]! })),
-    duration: buildHistogram(durationsMs.map(ms => ms / 60_000), 'min', 18),
+    duration: buildHistogram(durationsMs.map(ms => ms / 60_000), 'min', 12),
     recruitmentService: countMapToBars(recruitmentCounts),
     conditions,
     demographics: {
       age: orderedAge,
       gender: countMapToBars(genderCounts),
       englishFluency: countMapToBars(englishCounts),
+      education: countMapToBars(educationCounts),
       income: countMapToBars(incomeCounts),
       race: countMapToBars(raceCounts),
+      hispanic: countMapToBars(hispanicCounts),
+      colorBlind: countMapToBars(colorBlindCounts),
     },
     device: {
       os: countMapToBars(osCounts),
       browser: countMapToBars(browserCounts),
       deviceType: countMapToBars(deviceTypeCounts),
       pointer: countMapToBars(pointerCounts),
+      connection: countMapToBars(connectionCounts),
+      connectionQuality: countMapToBars(connectionQualityCounts),
+      assistiveTech: countMapToBars(assistiveTechCounts),
+      tools: countMapToBars(toolsCounts),
       webdriver: countMapToBars(webdriverCounts),
       aiSelfReport: countMapToBars(aiSelfReportCounts),
     },
+    location: {
+      countries: countMapToBars(countryCounts),
+      timezones: countMapToBars(timezoneCounts),
+      languages: countMapToBars(languageCounts),
+      uniqueIps: ipCounts.size,
+      duplicateIps,
+      points: timezonePoints,
+    },
+    feedback: {
+      difficulty: countMapToBars(difficultyCounts),
+      enjoyment: countMapToBars(enjoymentCounts),
+      quizAttempts: countMapToBars(quizAttemptCounts),
+      withdrawReasons: countMapToBars(withdrawReasonCounts),
+      feedbackTexts: feedbackTexts.slice(0, 50),
+      issuesTexts: issuesTexts.slice(0, 50),
+    },
     routeDurations,
+    humanDetection: {
+      tracked: trackedParticipants,
+      flagged: flaggedParticipants,
+      flags: countMapToBars(flagCounts),
+    },
     problems: problems.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   }
 }

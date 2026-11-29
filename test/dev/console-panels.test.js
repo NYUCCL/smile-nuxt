@@ -10,6 +10,7 @@ import SmileDevConsole from '../../src/runtime/components/dev/console/SmileDevCo
 import ConsoleLogPanel from '../../src/runtime/components/dev/console/ConsoleLogPanel.vue'
 import ConsoleConfigPanel from '../../src/runtime/components/dev/console/ConsoleConfigPanel.vue'
 import ConsoleDatabaseBrowsePanel from '../../src/runtime/components/dev/console/ConsoleDatabaseBrowsePanel.vue'
+import ConsoleBrowserPanel from '../../src/runtime/components/dev/console/ConsoleBrowserPanel.vue'
 import ConsoleTelemetryPanel from '../../src/runtime/components/dev/console/ConsoleTelemetryPanel.vue'
 import ConfigList from '../../src/runtime/components/dev/console/ConfigList.vue'
 import DatabaseList from '../../src/runtime/components/dev/console/DatabaseList.vue'
@@ -522,41 +523,46 @@ describe('SmileDevConsole', () => {
     browse: wrapper.findComponent(ConsoleDatabaseBrowsePanel).exists(),
     log: wrapper.findComponent(ConsoleLogPanel).exists(),
     config: wrapper.findComponent(ConsoleConfigPanel).exists(),
+    browser: wrapper.findComponent(ConsoleBrowserPanel).exists(),
     telemetry: wrapper.findComponent(ConsoleTelemetryPanel).exists(),
   })
   const rail = () => wrapper.find('.sd-rail').findAll('button')
 
-  it.each(['browse', 'log', 'config', 'telemetry'])('shows the panel of the stored tab: %s', (tab) => {
+  it.each(['browse', 'log', 'config', 'browser', 'telemetry'])('shows the panel of the stored tab: %s', (tab) => {
     mountConsole({ consoleBarTab: tab })
     expect(shown()).toEqual({
       browse: tab === 'browse',
       log: tab === 'log',
       config: tab === 'config',
+      browser: tab === 'browser',
       telemetry: tab === 'telemetry',
     })
     const marked = rail().map(b => b.classes().includes('bg-sd-selected'))
-    expect(marked).toEqual([tab === 'browse', tab === 'log', tab === 'config', tab === 'telemetry', false])
+    expect(marked).toEqual([tab === 'browse', tab === 'log', tab === 'config', tab === 'browser', tab === 'telemetry', false])
   })
 
   it('the rail\'s buttons change the tab', async () => {
     const store = mountConsole()
     await rail()[1].trigger('click')
     expect(store.dev.consoleBarTab).toBe('log')
-    expect(shown()).toEqual({ browse: false, log: true, config: false, telemetry: false })
+    expect(shown()).toEqual({ browse: false, log: true, config: false, browser: false, telemetry: false })
     await rail()[2].trigger('click')
     expect(store.dev.consoleBarTab).toBe('config')
-    expect(shown()).toEqual({ browse: false, log: false, config: true, telemetry: false })
+    expect(shown()).toEqual({ browse: false, log: false, config: true, browser: false, telemetry: false })
     await rail()[3].trigger('click')
+    expect(store.dev.consoleBarTab).toBe('browser')
+    expect(shown()).toEqual({ browse: false, log: false, config: false, browser: true, telemetry: false })
+    await rail()[4].trigger('click')
     expect(store.dev.consoleBarTab).toBe('telemetry')
-    expect(shown()).toEqual({ browse: false, log: false, config: false, telemetry: true })
+    expect(shown()).toEqual({ browse: false, log: false, config: false, browser: false, telemetry: true })
     await rail()[0].trigger('click')
     expect(store.dev.consoleBarTab).toBe('browse')
-    expect(shown()).toEqual({ browse: true, log: false, config: false, telemetry: false })
+    expect(shown()).toEqual({ browse: true, log: false, config: false, browser: false, telemetry: false })
   })
 
   it('a rail button shows its name when it has the keyboard focus', async () => {
     mountConsole()
-    for (const [i, name] of ['Data Explorer', 'Narrative Log', 'Configuration', 'Console & Telemetry', 'Hide Console'].entries()) {
+    for (const [i, name] of ['Data Explorer', 'Narrative Log', 'Configuration', 'Browser Console', 'Interaction Telemetry', 'Hide Console'].entries()) {
       await rail()[i].trigger('focus')
       await vi.waitFor(() => expect(document.body.textContent).toContain(name))
       await rail()[i].trigger('blur')
@@ -565,29 +571,26 @@ describe('SmileDevConsole', () => {
 
   it('the bottom button hides the console', async () => {
     const store = mountConsole()
-    await rail()[4].trigger('click')
+    await rail()[5].trigger('click')
     expect(store.dev.showConsoleBar).toBe(false)
   })
 })
 
-describe('ConsoleTelemetryPanel', () => {
-  it('shows empty states for active vs disabled capture and filters/sorts/clears live entries', async () => {
-    const { pinia, store } = setup({ consoleBarTab: 'telemetry', consoleBarHeight: 355 })
+describe('ConsoleBrowserPanel', () => {
+  it('shows empty states for active vs disabled capture and filters/sorts/clears live console entries', async () => {
+    const { pinia, store } = setup({ consoleBarTab: 'browser', consoleBarHeight: 355 })
     store.browserEphemeral.telemetry.consoleActive = false
-    wrapper = mountComponent(ConsoleTelemetryPanel, { pinia })
+    wrapper = mountComponent(ConsoleBrowserPanel, { pinia })
     expect(wrapper.text()).toContain('Console capture is disabled')
     expect(wrapper.find('.sd-tel-scroll').attributes('style')).toContain('height: 300px')
 
     store.browserEphemeral.telemetry.consoleActive = true
     store.browserEphemeral.telemetry.consoleBatchesSent = 1
     store.browserEphemeral.telemetry.consolePending = 2
-    store.browserEphemeral.telemetry.interactionEvents = 14
-    store.browserEphemeral.telemetry.interactionChunksSent = 1
     await nextTick()
     expect(wrapper.text()).toContain('Capturing')
     expect(wrapper.text()).toContain('1 batch saved')
     expect(wrapper.text()).toContain('2 pending')
-    expect(wrapper.text()).toContain('Interactions: 14 (1 chunks)')
     expect(wrapper.text()).toContain('No browser console logs captured in this tab yet')
 
     store.browserEphemeral.telemetry.consoleLogs.push(
@@ -604,11 +607,11 @@ describe('ConsoleTelemetryPanel', () => {
     expect(rows()[2]).toContain('Started study')
 
     // Sort newest first + filter by levels and search
-    await wrapper.find('select[aria-label="Sort telemetry console logs"]').setValue('newest')
+    await wrapper.find('select[aria-label="Sort browser console logs"]').setValue('newest')
     expect(rows()[0]).toContain('Trial crash')
-    await wrapper.find('select[aria-label="Sort telemetry console logs"]').setValue('severity')
+    await wrapper.find('select[aria-label="Sort browser console logs"]').setValue('severity')
 
-    const levelSel = wrapper.find('select[aria-label="Filter telemetry log level"]')
+    const levelSel = wrapper.find('select[aria-label="Filter browser console level"]')
     await levelSel.setValue('warn_error')
     expect(rows()).toHaveLength(2)
     await levelSel.setValue('errors')
@@ -619,7 +622,7 @@ describe('ConsoleTelemetryPanel', () => {
     expect(rows()[0]).toContain('Started study')
     await levelSel.setValue('all')
 
-    const search = wrapper.find('input[aria-label="Filter telemetry console logs"]')
+    const search = wrapper.find('input[aria-label="Filter browser console logs"]')
     await search.setValue('nomatch')
     expect(wrapper.text()).toContain('No captured console entries match')
     await search.setValue('asset')
@@ -649,5 +652,61 @@ describe('ConsoleTelemetryPanel', () => {
     const clearBtn = wrapper.findAll('.sd-tel-clear').find(b => b.text().includes('Clear'))
     await clearBtn.trigger('click')
     expect(store.browserEphemeral.telemetry.consoleLogs).toHaveLength(0)
+  })
+})
+
+describe('ConsoleTelemetryPanel', () => {
+  it('shows idle/disabled/recording interaction telemetry status, modality counters, filtered feed, and clear', async () => {
+    const { pinia, store } = setup({ consoleBarTab: 'telemetry', consoleBarHeight: 355 })
+    store.config.captureInteractions = false
+    wrapper = mountComponent(ConsoleTelemetryPanel, { pinia })
+    expect(wrapper.text()).toContain('Interaction telemetry is disabled')
+
+    store.config.captureInteractions = true
+    await nextTick()
+    expect(wrapper.text()).toContain('Waiting for participant consent')
+
+    store.cookieState.consented = true
+    store.cookieState.participantId = 'p-1'
+    await nextTick()
+    expect(wrapper.text()).toContain('Idle on this view')
+
+    store.browserEphemeral.otherTab = 'newer-tab'
+    await nextTick()
+    expect(wrapper.text()).toContain('Paused because another tab')
+    store.browserEphemeral.otherTab = false
+
+    const t = store.browserEphemeral.telemetry
+    t.interactionActive = true
+    t.interactionRoute = 'stroop'
+    t.interactionVisit = 1
+    t.interactionEvents = 42
+    t.interactionChunksSent = 2
+    t.interactionPending = 1
+    t.domReplayChunksSent = 1
+    Object.assign(t.interactionCounts, { moves: 30, clicks: 4, centerClicks: 2, keys: 5, pastes: 1, scrolls: 2, blurs: 1, untrusted: 1 })
+    await nextTick()
+    expect(wrapper.text()).toContain('Recording')
+    expect(wrapper.text()).toContain('stroop #1')
+    expect(wrapper.text()).toContain('42 events · 2 chunks saved')
+    expect(wrapper.text()).toContain('1 pending')
+    expect(wrapper.text()).toContain('DOM replay: 1 chunks')
+    expect(wrapper.text()).toContain('No notable interaction events recorded yet')
+
+    t.interactionRecent.push(
+      { time: 1000, kind: 'click', route: 'stroop', trusted: false, detail: 'click (100, 100) on button#go [center]' },
+      { time: 2000, kind: 'paste', route: 'stroop', trusted: true, detail: 'Pasted 40 chars into textarea#resp' },
+    )
+    await nextTick()
+    expect(wrapper.findAll('.sd-tel-row')).toHaveLength(2)
+    expect(wrapper.text()).toContain('untrusted')
+
+    await wrapper.find('select[aria-label="Filter telemetry event kind"]').setValue('paste')
+    expect(wrapper.findAll('.sd-tel-row')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Pasted 40 chars')
+    await wrapper.find('select[aria-label="Filter telemetry event kind"]').setValue('all')
+
+    await wrapper.find('.sd-tel-clear').trigger('click')
+    expect(t.interactionRecent).toHaveLength(0)
   })
 })

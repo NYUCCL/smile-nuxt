@@ -22,5 +22,10 @@ export const MIGRATIONS: BundledMigration[] = [
     "tag": "0002_dashboard_telemetry",
     "when": 1795890000000,
     "sql": "ALTER TABLE `console_logs` ADD `error_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `console_logs` ADD `warn_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `move_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `click_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `center_click_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `key_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `paste_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `untrusted_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `blur_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `interaction_chunks` ADD `hidden_ms` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nCREATE TABLE `dom_replay_chunks` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`participant_id` text NOT NULL,\n\t`route` text NOT NULL,\n\t`visit` integer NOT NULL,\n\t`seq` integer NOT NULL,\n\t`stream` blob NOT NULL,\n\t`event_count` integer DEFAULT 0 NOT NULL,\n\t`t_start` integer,\n\t`t_end` integer,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`participant_id`) REFERENCES `participants`(`id`) ON UPDATE no action ON DELETE cascade\n);--> statement-breakpoint\nCREATE UNIQUE INDEX `dom_replay_chunks_unique` ON `dom_replay_chunks` (`participant_id`,`route`,`visit`,`seq`);\n"
+  },
+  {
+    "tag": "0003_interaction_copy_count",
+    "when": 1795897000000,
+    "sql": "ALTER TABLE `interaction_chunks` ADD `copy_count` integer DEFAULT 0 NOT NULL;\n"
   }
 ]

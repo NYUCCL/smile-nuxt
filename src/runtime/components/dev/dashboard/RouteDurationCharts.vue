@@ -52,10 +52,10 @@ function truncateRoute(route, maxLength = 18) {
     <MiniBarChart
       v-if="selectedRoute"
       :data="selectedRoute.data"
-      :title="`${selectedRoute.route} — ${selectedRoute.count} visits (median ${formatDuration(selectedRoute.medianMs)})`"
-      :height="104"
-      :tick-interval="Math.max(1, Math.ceil(selectedRoute.data.length / 8))"
-      :full-width="true"
+      :title="`${selectedRoute.route} · ${selectedRoute.count} visits (med ${formatDuration(selectedRoute.medianMs)})`"
+      :height="76"
+      :width="220"
+      :tick-interval="Math.max(1, Math.ceil(selectedRoute.data.length / 5))"
     />
   </div>
 </template>
@@ -63,14 +63,17 @@ function truncateRoute(route, maxLength = 18) {
 <style scoped>
 .sd-route-charts {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.55rem;
 }
 
 .sd-route-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
+  flex: 1 1 220px;
+  max-width: 440px;
 }
 
 .sd-route-pill {

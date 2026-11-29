@@ -172,6 +172,9 @@ test.describe('Dev mode', () => {
     await expect.poll(() => devStore(page, 'consoleBarTab')).toBe('config')
 
     await page.keyboard.press('Control+3')
+    await expect.poll(() => devStore(page, 'consoleBarTab')).toBe('browser')
+
+    await page.keyboard.press('Control+3')
     await expect.poll(() => devStore(page, 'consoleBarTab')).toBe('telemetry')
 
     await page.keyboard.press('Control+3')

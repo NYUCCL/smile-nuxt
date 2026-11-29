@@ -7,16 +7,18 @@ import { isJsonObject, parseJsonObject } from '../../../utils/participant-save'
 import {
   MAX_CONSOLE_LOG_BODY_BYTES,
   parseConsoleLogBatch,
+  parseInteractionChunk,
   storeConsoleLogBatch,
+  storeInteractionChunk,
 } from '../../../utils/telemetry-save'
 import { NO_PARTICIPANT, REFUSED } from '../../../../shared/save-answers.js'
 
 /**
  * POST /api/participants/:id/telemetry
  * Unified post-consent append endpoint (#39, #40). Gated by participant-auth
- * middleware. Phase 2 handles `consoleLogs` (including backfilling pre-consent
- * rows for the same sessionId); Phases 3–4 extend this handler with
- * `interactions` and `domReplay`.
+ * middleware. Accepts `consoleLogs` (including backfilling pre-consent rows
+ * for the same sessionId) and/or `interactions` (binary v1 stream chunks with
+ * server-verified aggregate counters).
  */
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -51,8 +53,8 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { consoleLogs: consoleLogsPayload } = parsed.body
-  if (consoleLogsPayload === undefined) {
+  const { consoleLogs: consoleLogsPayload, interactions: interactionsPayload } = parsed.body
+  if (consoleLogsPayload === undefined && interactionsPayload === undefined) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Telemetry payload has no recognised sections',
@@ -60,32 +62,64 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  if (!isJsonObject(consoleLogsPayload)) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: '"consoleLogs" must be a JSON object',
-      data: { smile: REFUSED },
+  const response: Record<string, unknown> = { success: true }
+
+  if (consoleLogsPayload !== undefined) {
+    if (!isJsonObject(consoleLogsPayload)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: '"consoleLogs" must be a JSON object',
+        data: { smile: REFUSED },
+      })
+    }
+    const batchResult = parseConsoleLogBatch(consoleLogsPayload)
+    if (!batchResult.ok) throwRefusal(batchResult)
+
+    const stored = await storeConsoleLogBatch(db, {
+      projectId: participant.projectId,
+      participantId: participant.id,
+      batch: batchResult.batch,
     })
+    if (!stored.ok) {
+      throw createError({
+        statusCode: stored.status,
+        statusMessage: stored.message,
+        data: { smile: REFUSED },
+      })
+    }
+    response.consoleLogs = { seq: batchResult.batch.seq, duplicate: stored.duplicate }
   }
 
-  const batchResult = parseConsoleLogBatch(consoleLogsPayload)
-  if (!batchResult.ok) throwRefusal(batchResult)
+  if (interactionsPayload !== undefined) {
+    if (!isJsonObject(interactionsPayload)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: '"interactions" must be a JSON object',
+        data: { smile: REFUSED },
+      })
+    }
+    const chunkResult = parseInteractionChunk(interactionsPayload)
+    if (!chunkResult.ok) throwRefusal(chunkResult)
 
-  const stored = await storeConsoleLogBatch(db, {
-    projectId: participant.projectId,
-    participantId: participant.id,
-    batch: batchResult.batch,
-  })
-  if (!stored.ok) {
-    throw createError({
-      statusCode: stored.status,
-      statusMessage: stored.message,
-      data: { smile: REFUSED },
+    const stored = await storeInteractionChunk(db, {
+      participantId: participant.id,
+      chunk: chunkResult.chunk,
     })
+    if (!stored.ok) {
+      throw createError({
+        statusCode: stored.status,
+        statusMessage: stored.message,
+        data: { smile: REFUSED },
+      })
+    }
+    response.interactions = {
+      route: chunkResult.chunk.route,
+      visit: chunkResult.chunk.visit,
+      seq: chunkResult.chunk.seq,
+      eventCount: chunkResult.chunk.eventCount,
+      duplicate: stored.duplicate,
+    }
   }
 
-  return {
-    success: true,
-    consoleLogs: { seq: batchResult.batch.seq, duplicate: stored.duplicate },
-  }
+  return response
 })

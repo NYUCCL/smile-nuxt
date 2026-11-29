@@ -22,6 +22,13 @@
       "when": 1795890000000,
       "tag": "0002_dashboard_telemetry",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795897000000,
+      "tag": "0003_interaction_copy_count",
+      "breakpoints": true
     }
   ]
 }

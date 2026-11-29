@@ -158,6 +158,11 @@ export const SETTINGS = [
     configPath: 'consoleLogMaxEntries',
     description: 'Maximum console entries captured per browser session before detaching the interceptor.',
   },
+  {
+    key: 'VITE_CAPTURE_INTERACTIONS', group: 'saving', type: 'bool', default: 'true', phase: 'build', change: 'build',
+    configPath: 'captureInteractions',
+    description: 'Record lightweight post-consent pointer, click, keystroke timing, scroll, paste, and attention telemetry (#40). Set to false to disable globally, or meta.captureInteractions = false per route.',
+  },
 
   // --- Experiment ------------------------------------------------------------
   {

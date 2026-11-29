@@ -38,3 +38,27 @@ export async function gzipText(text, env = globalThis) {
     return null
   }
 }
+
+/**
+ * Binary bytes, gzipped. Never throws.
+ * @param {Uint8Array} raw - Raw binary bytes
+ * @param {{ CompressionStream?: typeof CompressionStream, Blob?: typeof Blob, Response?: typeof Response }} [env] -
+ *   For tests: the stream constructors to use
+ * @returns {Promise<Uint8Array|null>} Null when compression is unavailable, fails, or is not smaller
+ */
+export async function gzipBytes(raw, env = globalThis) {
+  try {
+    if (!(raw instanceof Uint8Array) || raw.length < 128) return null
+    const { CompressionStream, Blob, Response } = env
+    if (typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') return null
+    const part = /** @type {BlobPart} */ (raw)
+    const stream = new Blob([part]).stream().pipeThrough(new CompressionStream('gzip'))
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+    if (bytes.length < 2 || bytes[0] !== 0x1F || bytes[1] !== 0x8B) return null
+    if (bytes.length >= raw.length) return null
+    return bytes
+  }
+  catch {
+    return null
+  }
+}

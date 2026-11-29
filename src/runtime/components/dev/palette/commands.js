@@ -19,7 +19,7 @@
  */
 import {
   Activity, ArrowDown, ArrowUp, CircleHelp, Database, Dices, Info, ListTree, Maximize, Moon,
-  PanelBottom, PanelRight, Pin, RotateCcw, Route, Search, Settings, Sun, Terminal,
+  PanelBottom, PanelRight, Pin, RotateCcw, Route, Search, Settings, SquareTerminal, Sun, Terminal,
   UserRound, WandSparkles, Zap,
 } from 'lucide-vue-next'
 import { DEV_MODES } from '../menu/devModes'
@@ -268,6 +268,7 @@ export const COMMANDS = [
     ['data', ['browse', 'explorer'], Database, 'browse'],
     ['log', ['narrative'], Terminal, 'log'],
     ['vars', ['configuration', 'env'], Settings, 'config'],
+    ['browser', ['errors', 'stdout'], SquareTerminal, 'browser'],
     ['telemetry', ['tel'], Activity, 'telemetry'],
   ].map(([name, aliases, icon, tab]) => ({
     name,

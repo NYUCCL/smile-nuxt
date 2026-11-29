@@ -1,7 +1,10 @@
 // @vitest-environment node
+import { gzipSync } from 'node:zlib'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { startServer, gzipped, projectConfig, type TestServer, type Browser } from './handler-helpers'
-import { MAX_LOG_BATCHES_PER_SESSION } from '../../src/runtime/server/utils/telemetry-save'
+import * as schema from '../../src/runtime/server/database/schema'
+import { MAX_LOG_BATCHES_PER_SESSION, MAX_INTERACTION_STREAM_BYTES, parseInteractionChunk } from '../../src/runtime/server/utils/telemetry-save'
+import { EVENT_TYPE, encodeInteractionChunk, decodeInteractionChunk, bytesToBase64, base64ToBytes } from '../../src/runtime/core/telemetry/codec.js'
 
 vi.mock('h3', async () => (await import('./handler-helpers')).loadH3())
 vi.mock('nitropack/runtime', async () => (await import('./handler-helpers')).nitroRuntime())
@@ -166,5 +169,210 @@ describe('console log capture and telemetry endpoints (#39)', () => {
     })
     expect(gone.status).toBe(404)
     expect(gone.body.data).toEqual({ smile: 'no-participant' })
+  })
+})
+
+describe('interaction telemetry ingest, manifest, and human-detection aggregates (#40)', () => {
+  it('stores raw and gzipped binary v1 chunks, deduplicates retries, serves manifest/streams, and exposes SQL flags', async () => {
+    const created = await browser.post('/api/participants', { data: { consented: true } })
+    const pid = created.body.id as string
+
+    const rawChunk0 = encodeInteractionChunk({
+      tStartWallMs: 1730000000000,
+      viewportW: 1200,
+      viewportH: 800,
+      events: [
+        // 5 untrusted center clicks with 0 pointer moves -> triggers untrusted_events, no_pointer_moves, center_clicks
+        ...Array.from({ length: 5 }, (_, i) => ({
+          t: i * 100,
+          type: EVENT_TYPE.CLICK,
+          x: 200,
+          y: 200,
+          relX: 128,
+          relY: 128,
+          targetW: 100,
+          targetH: 40,
+          target: 'button#next',
+          button: 0,
+          clickType: 'click',
+          isTrusted: i > 0,
+        })),
+        { t: 600, type: EVENT_TYPE.PASTE, charLen: 50, target: 'textarea#ans', isTrusted: true },
+        { t: 700, type: EVENT_TYPE.BLUR },
+        { t: 800, type: EVENT_TYPE.VISIBILITY, visible: false },
+        { t: 1800, type: EVENT_TYPE.VISIBILITY, visible: true },
+      ],
+    })
+
+    // 1. Store raw base64 chunk
+    const r0 = await browser.post(`/api/participants/${pid}/telemetry`, {
+      interactions: { route: 'stroop', visit: 0, seq: 0, stream: bytesToBase64(rawChunk0), encoding: 'raw' },
+    })
+    expect(r0.status).toBe(200)
+    expect(r0.body).toEqual({
+      success: true,
+      interactions: { route: 'stroop', visit: 0, seq: 0, eventCount: 9, duplicate: false },
+    })
+
+    // Duplicate retry on (participant, route, visit, seq) is ignored cleanly
+    const dup = await browser.post(`/api/participants/${pid}/telemetry`, {
+      interactions: { route: 'stroop', visit: 0, seq: 0, stream: bytesToBase64(rawChunk0), encoding: 'raw' },
+    })
+    expect(dup.status).toBe(200)
+    expect(dup.body.interactions.duplicate).toBe(true)
+
+    // 2. Store gzipped base64 chunk on a second route
+    const rawChunk1 = encodeInteractionChunk({
+      tStartWallMs: 1730000010000,
+      viewportW: 1200,
+      viewportH: 800,
+      events: [
+        { t: 0, type: EVENT_TYPE.KEY, ikiMs: 80, dwellMs: 50, category: 'char', isTrusted: true },
+      ],
+    })
+    const gzStream = gzipSync(Buffer.from(rawChunk1)).toString('base64')
+    const r1 = await browser.post(`/api/participants/${pid}/telemetry`, {
+      interactions: { route: 'feedback', visit: 0, seq: 0, stream: gzStream, encoding: 'gzip' },
+    })
+    expect(r1.status).toBe(200)
+    expect(r1.body.interactions).toMatchObject({ route: 'feedback', visit: 0, seq: 0, eventCount: 1, duplicate: false })
+
+    // Attach private_data with webdriver: true so webdriver flag is tested end-to-end
+    const now = new Date()
+    await server.db.insert(schema.privateData).values({
+      id: `priv-${pid}`,
+      participantId: pid,
+      data: { browserFingerprint: { webdriver: true } },
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    // 3. Manifest without streams
+    const manifest = await browser.get(`/api/projects/${enc(PROJECT_ID)}/participants/${pid}/interactions`)
+    expect(manifest.status).toBe(200)
+    expect(manifest.body.webdriver).toBe(true)
+    expect(manifest.body.totals).toMatchObject({
+      chunkCount: 2,
+      eventCount: 10,
+      moveCount: 0,
+      clickCount: 5,
+      centerClickCount: 5,
+      keyCount: 1,
+      pasteCount: 1,
+      untrustedCount: 1,
+      blurCount: 1,
+      hiddenMs: 1000,
+    })
+    expect(manifest.body.visits).toHaveLength(2)
+    expect(manifest.body.chunks).toBeUndefined()
+
+    // 4. With includeStreams=1 filtered by route & visit -> returns decodable binary v1 stream
+    const withStreams = await browser.get(`/api/projects/${enc(PROJECT_ID)}/participants/${pid}/interactions?includeStreams=1&route=stroop&visit=0`)
+    expect(withStreams.status).toBe(200)
+    expect(withStreams.body.chunks).toHaveLength(1)
+    const decoded = decodeInteractionChunk(base64ToBytes(withStreams.body.chunks[0].stream))
+    expect(decoded.events).toHaveLength(9)
+
+    // 5. Participants list & stats include SQL-aggregated counts and human-detection flags
+    const list = await browser.get(`/api/projects/${enc(PROJECT_ID)}/participants`)
+    expect(list.body[0].interactionSummary).toMatchObject({ clickCount: 5, centerClickCount: 5, untrustedCount: 1 })
+    expect(list.body[0].telemetryFlags.map((f: { code: string }) => f.code)).toEqual([
+      'untrusted_events',
+      'webdriver',
+      'no_pointer_moves',
+      'center_clicks',
+      'heavy_paste',
+    ])
+    expect(list.body[0].telemetryFlags[1].description).toContain('navigator.webdriver === true')
+
+    const stats = await browser.get(`/api/projects/${enc(PROJECT_ID)}/stats`)
+    expect(stats.status).toBe(200)
+    expect(stats.body.humanDetection.tracked).toBe(1)
+    expect(stats.body.humanDetection.flagged).toBe(1)
+    expect(stats.body.humanDetection.flags.length).toBeGreaterThanOrEqual(3)
+
+    // 6. Malformed interaction payloads are refused with 400
+    for (const bad of [
+      { interactions: 'not-an-object' },
+      { interactions: { route: '', visit: 0, seq: 0, stream: 'AA==' } },
+      { interactions: { route: 'task', visit: -1, seq: 0, stream: 'AA==' } },
+      { interactions: { route: 'task', visit: 0, seq: -1, stream: 'AA==' } },
+      { interactions: { route: 'task', visit: 0, seq: 0, stream: '' } },
+      { interactions: { route: 'task', visit: 0, seq: 0, stream: 'AA==', encoding: 'brotli' } },
+      { interactions: { route: 'task', visit: 0, seq: 0, stream: 'not-gzip', encoding: 'gzip' } },
+      { interactions: { route: 'task', visit: 0, seq: 0, stream: Buffer.from([99, 0, 0, 0]).toString('base64'), encoding: 'raw' } },
+    ]) {
+      const res = await browser.post(`/api/participants/${pid}/telemetry`, bad)
+      expect(res.status).toBe(400)
+    }
+
+    // Oversize raw interaction stream (> 200 KB) refused with 413
+    const oversize = parseInteractionChunk({
+      route: 'task', visit: 0, seq: 0, encoding: 'raw',
+      stream: Buffer.alloc(MAX_INTERACTION_STREAM_BYTES + 1).toString('base64'),
+    })
+    expect(oversize).toMatchObject({ ok: false, status: 413 })
+
+    // Unknown participant on interactions GET returns 404
+    expect((await browser.get(`/api/projects/${enc(PROJECT_ID)}/participants/missing-pid/interactions`)).status).toBe(404)
+
+    // Geo endpoint resolves public IPs (mocked) and handles empty/duplicate IPs gracefully
+    const noIpGeo = await browser.get(`/api/projects/${enc(PROJECT_ID)}/geo`)
+    expect(noIpGeo.status).toBe(200)
+    expect(noIpGeo.body).toMatchObject({ source: 'none', uniqueIps: 0, duplicateIps: 0 })
+
+    await server.db.update(schema.privateData).set({
+      data: { browserFingerprint: { ip: '8.8.8.8', webdriver: true } },
+    })
+    // Add two more participants (one sharing 8.8.8.8, one with an unresolvable IP) to test dedup & fail caching
+    const now2 = new Date()
+    await server.db.insert(schema.participants).values([
+      { id: 'p-dup', projectId: PROJECT_ID, data: {}, createdAt: now2, updatedAt: now2 },
+      { id: 'p-badip', projectId: PROJECT_ID, data: {}, createdAt: now2, updatedAt: now2 },
+    ])
+    await server.db.insert(schema.privateData).values([
+      { id: 'priv-dup', participantId: 'p-dup', data: { browserFingerprint: { ip: '8.8.8.8' } }, createdAt: now2, updatedAt: now2 },
+      { id: 'priv-badip', participantId: 'p-badip', data: { browserFingerprint: { ip: '9.9.9.9' } }, createdAt: now2, updatedAt: now2 },
+    ])
+
+    const origFetch = globalThis.fetch
+    // Offline/error lookup fails gracefully without throwing
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('offline')
+    }))
+    try {
+      const offlineGeo = await browser.get(`/api/projects/${enc(PROJECT_ID)}/geo`)
+      expect(offlineGeo.status).toBe(200)
+      expect(offlineGeo.body).toMatchObject({ source: 'none', uniqueIps: 2, duplicateIps: 1 })
+    }
+    finally {
+      vi.stubGlobal('fetch', origFetch)
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => [
+        { status: 'success', query: '8.8.8.8', country: 'United States', regionName: 'New York', city: 'New York', lat: 40.71, lon: -74.01 },
+        { status: 'fail', query: '9.9.9.9' },
+      ],
+    })))
+    try {
+      const ipGeo = await browser.get(`/api/projects/${enc(PROJECT_ID)}/geo`)
+      expect(ipGeo.status).toBe(200)
+      expect(ipGeo.body).toMatchObject({
+        source: 'ip',
+        uniqueIps: 2,
+        duplicateIps: 1,
+        countries: [{ label: 'United States', value: 2 }],
+        cities: [{ label: 'New York, New York, United States', value: 2 }],
+      })
+      expect(ipGeo.body.points).toHaveLength(1)
+    }
+    finally {
+      vi.stubGlobal('fetch', origFetch)
+    }
+
+    // Deleting participant cascades interaction_chunks
+    expect((await browser.delete(`/api/projects/${enc(PROJECT_ID)}/participants/${pid}`)).status).toBe(200)
   })
 })

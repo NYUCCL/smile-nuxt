@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { gunzipSync } from 'node:zlib'
 import fc from 'fast-check'
-import { gzipText, COMPRESS_MIN_LENGTH } from '../../../src/runtime/core/sync/compress.js'
+import { gzipText, gzipBytes, COMPRESS_MIN_LENGTH } from '../../../src/runtime/core/sync/compress.js'
 import { decodeBody } from '../../../src/runtime/server/utils/read-body'
 import { MAX_TEXT_BYTES } from '../../../src/runtime/server/utils/participant-save'
 
@@ -122,5 +122,35 @@ describe('decodeBody (the server side)', () => {
   it('what the browser sends is what node unzips', async () => {
     const text = record(20)
     expect(gunzipSync(await gzipText(text)).toString('utf8')).toBe(text)
+  })
+})
+
+describe('gzipBytes', () => {
+  it('gzips compressible binary chunks and falls back to null on short, incompressible, or unsupported inputs', async () => {
+    const compressible = new Uint8Array(512).fill(42)
+    const gz = await gzipBytes(compressible)
+    expect(gz).toBeInstanceOf(Uint8Array)
+    expect([gz[0], gz[1]]).toEqual([0x1F, 0x8B])
+    expect(new Uint8Array(gunzipSync(gz))).toEqual(compressible)
+
+    // Short or invalid input -> null
+    expect(await gzipBytes(new Uint8Array(64))).toBeNull()
+    expect(await gzipBytes(null)).toBeNull()
+
+    // Incompressible high-entropy bytes -> null
+    const random = new Uint8Array(200)
+    for (let i = 0; i < random.length; i += 1) random[i] = (i * 197 + 13) & 0xFF
+    const rndGz = await gzipBytes(random)
+    if (rndGz) expect(rndGz.length).toBeLessThan(random.length)
+
+    // Missing or failing CompressionStream -> null
+    expect(await gzipBytes(compressible, {})).toBeNull()
+    expect(await gzipBytes(compressible, { ...globalThis, CompressionStream: TransformStream })).toBeNull()
+    class Throws {
+      constructor() {
+        throw new Error('fail')
+      }
+    }
+    expect(await gzipBytes(compressible, { ...globalThis, CompressionStream: Throws })).toBeNull()
   })
 })

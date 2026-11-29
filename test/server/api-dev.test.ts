@@ -427,11 +427,15 @@ describe('the project routes (scoped to this owner and repo)', () => {
         id: 'b', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(7000).toISOString(),
         rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
         dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
+        interactionSummary: null, telemetryFlags: [],
+        deviceClass: null, reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
       },
       {
         id: 'a', projectId: 'nyuccl:stroop:main:live', createdAt: at(5000).toISOString(), updatedAt: at(6000).toISOString(),
         rev: 0, consented: null, done: null, withdrawn: null, recruitmentService: null, startedAt: null, endedAt: null,
         dataBytes: null, saveCount: 0, oversize: false, lastError: null, consoleErrorCount: 0, consoleWarnCount: 0,
+        interactionSummary: null, telemetryFlags: [],
+        deviceClass: null, reportedAi: false, reportedTools: false, reportedAssistiveTech: false,
       },
     ])
     expect((await browser.get(`/api/projects/${enc('nyuccl:stroop:pilot:test')}/participants`)).body).toEqual([])
@@ -457,9 +461,112 @@ describe('the project routes (scoped to this owner and repo)', () => {
       lastError: null,
       hasPrivateData: false,
       previousParticipantIds: [],
+      environment: {
+        ipHash: null,
+        ipMatchCount: 0,
+        ipMatches: [],
+        browser: null,
+        os: null,
+        language: null,
+        webdriver: false,
+        deviceClass: null,
+        reportedAi: false,
+        reportedTools: false,
+        reportedAssistiveTech: false,
+        geolocation: null,
+      },
       createdAt: at(5000).toISOString(),
       updatedAt: at(6000).toISOString(),
     })
+  })
+
+  it('GET /api/projects/:id/participants/:participantId resolves hashed IP matches, UA, and geolocation without leaking raw IP', async () => {
+    const pid = enc('nyuccl:stroop:main:live')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [{
+        status: 'success',
+        query: '198.51.100.42',
+        country: 'United States',
+        countryCode: 'US',
+        regionName: 'New York',
+        city: 'New York',
+        lat: 40.7128,
+        lon: -74.006,
+        timezone: 'America/New_York',
+        isp: 'Test ISP',
+        org: 'NYU',
+      }],
+    } as Response)
+    try {
+      await server.db.insert(schema.privateData).values([
+        {
+          id: 'priv-env-a',
+          participantId: 'a',
+          data: {
+            browserFingerprint: {
+              ip: '198.51.100.42',
+              userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+              language: 'en-US',
+              webdriver: true,
+            },
+          },
+          createdAt: at(5000),
+          updatedAt: at(6000),
+        },
+        {
+          id: 'priv-env-b',
+          participantId: 'b',
+          data: {
+            browserFingerprint: {
+              ip: '198.51.100.42',
+              userAgent: 'Mozilla/5.0 (Windows NT 6.3)',
+            },
+          },
+          createdAt: at(5000),
+          updatedAt: at(6000),
+        },
+      ])
+
+      const reply = await browser.get(`/api/projects/${pid}/participants/a`)
+      expect(reply.status).toBe(200)
+      expect(JSON.stringify(reply.body)).not.toContain('198.51.100.42')
+      expect(reply.body.environment.ipHash).toMatch(/^[a-f0-9]{64}$/)
+      expect(reply.body.environment.ipMatchCount).toBe(2)
+      expect(reply.body.environment.ipMatches).toEqual([{ id: 'b', done: false }])
+      expect(reply.body.environment.browser).toEqual({ name: 'Chrome', version: '131.0' })
+      expect(reply.body.environment.os).toEqual({ name: 'macOS', version: '10.15.7' })
+      expect(reply.body.environment.language).toBe('en-US')
+      expect(reply.body.environment.webdriver).toBe(true)
+      expect(reply.body.environment.geolocation).toMatchObject({
+        source: 'ip',
+        country: 'United States',
+        countryCode: 'US',
+        city: 'New York',
+        regionName: 'New York',
+        isp: 'Test ISP',
+        org: 'NYU',
+      })
+
+      // Timezone fallback when no public IP is available
+      await server.db.insert(schema.participants).values({
+        id: 'tz-only',
+        projectId: 'nyuccl:stroop:main:live',
+        data: { userTimezone: 'Europe/London' },
+        createdAt: at(7000),
+        updatedAt: at(7000),
+      })
+      const tzReply = await browser.get(`/api/projects/${pid}/participants/tz-only`)
+      expect(tzReply.body.environment.geolocation).toMatchObject({
+        source: 'timezone',
+        country: 'United Kingdom',
+        countryCode: 'GB',
+        timezone: 'Europe/London',
+      })
+    }
+    finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('SMILE_DASHBOARD_SCOPE=all lists and opens projects across owners and repos', async () => {

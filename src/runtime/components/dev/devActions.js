@@ -36,7 +36,7 @@ export function cycleSideBarTab(api) {
   return { action: 'Switched to Steps Tab' }
 }
 
-/** The console's next tab: Browse -> Log -> Config -> Telemetry (Ctrl + 3) */
+/** The console's next tab: Browse -> Log -> Config -> Browser Console -> Telemetry (Ctrl + 3) */
 export function cycleConsoleTab(api) {
   if (!api.store.dev.showConsoleBar) return { action: 'Console is hidden', type: 'error' }
   const tab = api.store.dev.consoleBarTab
@@ -49,6 +49,10 @@ export function cycleConsoleTab(api) {
     return { action: 'Switched to Config Tab' }
   }
   if (tab === 'config') {
+    api.store.dev.consoleBarTab = 'browser'
+    return { action: 'Switched to Browser Console Tab' }
+  }
+  if (tab === 'browser') {
     api.store.dev.consoleBarTab = 'telemetry'
     return { action: 'Switched to Telemetry Tab' }
   }
@@ -77,7 +81,13 @@ export function toggleFullscreen(api) {
 /** The sidebar's tabs: store.dev.sideBarTab values and their labels */
 export const SIDEBAR_TABS = { steps: 'Steps', randomization: 'Random', db: 'Info' }
 /** The console's tabs: store.dev.consoleBarTab values and their labels */
-export const CONSOLE_TABS = { browse: 'Data Explorer', log: 'Narrative Log', config: 'Configuration', telemetry: 'Console & Telemetry' }
+export const CONSOLE_TABS = {
+  browse: 'Data Explorer',
+  log: 'Narrative Log',
+  config: 'Configuration',
+  browser: 'Browser Console',
+  telemetry: 'Interaction Telemetry',
+}
 
 /** Open the sidebar on a tab */
 export function showSideBarTab(api, tab) {
