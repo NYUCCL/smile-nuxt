@@ -15,6 +15,7 @@ const props = defineProps({
 
 const format = ref('json')
 const includePrivate = ref(false)
+const includeTelemetry = ref(false)
 const joinLinked = ref(true)
 
 const counts = computed(() => {
@@ -30,6 +31,7 @@ function exportUrl(filter) {
     format: format.value,
     joinLinked: joinLinked.value ? '1' : '0',
   })
+  if (includeTelemetry.value) params.set('includeTelemetry', '1')
   if (includePrivate.value) params.set('includePrivate', '1')
   return `/api/projects/${encodeURIComponent(props.projectId)}/export?${params.toString()}`
 }
@@ -38,9 +40,12 @@ function exportUrl(filter) {
 <template>
   <div class="sd-export">
     <div class="sd-export-inner">
-      <h3 class="sd-export-title">
-        Export Project Data
-      </h3>
+      <div class="sd-export-heading">
+        <Download class="size-3.5" />
+        <h3 class="sd-export-title">
+          Export Project Data
+        </h3>
+      </div>
       <p class="sd-help">
         Download participant records as a JSON list matching <code>smiledata</code> (<code>[{ id, ...data }]</code>)
         or as a flat participant-level CSV.
@@ -71,18 +76,17 @@ function exportUrl(filter) {
         </div>
 
         <label class="sd-check-row">
-          <input
-            v-model="joinLinked"
-            type="checkbox"
-          >
+          <Checkbox v-model="joinLinked" />
           <span>Deduplicate linked rows (omit earlier rows superseded by <code>previousParticipantIds</code>)</span>
         </label>
 
         <label class="sd-check-row">
-          <input
-            v-model="includePrivate"
-            type="checkbox"
-          >
+          <Checkbox v-model="includeTelemetry" />
+          <span>Include interaction telemetry summaries and human-detection flags (no PII or raw streams)</span>
+        </label>
+
+        <label class="sd-check-row">
+          <Checkbox v-model="includePrivate" />
           <span>Include <code>private_data</code> (recruitment IDs, withdraw form, browser fingerprint)</span>
         </label>
 
@@ -90,7 +94,7 @@ function exportUrl(filter) {
           v-if="includePrivate"
           class="sd-pii-warning"
         >
-          <ShieldAlert class="size-4 shrink-0" />
+          <ShieldAlert class="size-3.5 shrink-0" />
           <span>
             This export includes personally identifiable information from <code>private_data</code>.
             Do not commit it to git or share it publicly.
@@ -187,8 +191,17 @@ function exportUrl(filter) {
   gap: 1rem;
 }
 
+.sd-export-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--sd-text-muted);
+  border-bottom: 1px solid var(--sd-line);
+  padding-bottom: 0.35rem;
+}
+
 .sd-export-title {
-  font-size: var(--sd-font-md);
+  font-size: var(--sd-font-sm);
   font-weight: 600;
   color: var(--sd-text);
   margin: 0;
@@ -209,26 +222,6 @@ function exportUrl(filter) {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-}
-
-.sd-seg {
-  display: inline-flex;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  overflow: hidden;
-}
-
-.sd-seg-btn {
-  padding: 0.25rem 0.65rem;
-  font-size: var(--sd-font-xs);
-  background: var(--sd-bg);
-  color: var(--sd-text-muted);
-  cursor: pointer;
-}
-
-.sd-seg-btn.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
 }
 
 .sd-check-row {

@@ -61,6 +61,7 @@ export const sidebar = [
   {
     text: 'Analyzing data',
     items: [
+      { text: 'Data Dashboard', link: '/dashboard' },
       { text: 'Analyzing data', link: '/analysis' },
     ],
   },

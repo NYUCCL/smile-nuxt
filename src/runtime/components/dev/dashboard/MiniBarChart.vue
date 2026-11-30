@@ -46,6 +46,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  embedded: {
+    type: Boolean,
+    default: false,
+  },
   footer: {
     type: Array,
     default: () => [],
@@ -70,7 +74,7 @@ const axisHeight = computed(() => (props.showAxis ? 18 : 0))
 const plotTop = 4
 const svgHeight = computed(() => Math.max(28, props.height - axisHeight.value))
 const plotHeight = computed(() => Math.max(20, svgHeight.value - plotTop))
-const viewWidth = computed(() => (props.width > 0 ? props.width : Math.max(props.data.length * slotWidth.value, 84)))
+const viewWidth = computed(() => Math.max(props.width || 0, props.data.length * slotWidth.value, 84))
 
 const bars = computed(() => {
   const max = maxValue.value
@@ -106,7 +110,7 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
 
 <template>
   <div :class="['sd-minibar-wrap', orientation === 'vertical' && !fullWidth ? 'w-fit' : 'w-full']">
-    <div :class="['sd-minibar-card', allZeros && 'is-empty']">
+    <div :class="['sd-minibar-card', embedded && 'is-embedded', allZeros && 'is-empty']">
       <div
         v-if="title || hoveredBar"
         class="sd-minibar-header"
@@ -226,11 +230,27 @@ const hoveredBar = computed(() => (hoveredIndex.value === null ? null : bars.val
 </template>
 
 <style scoped>
+.sd-minibar-wrap {
+  min-width: 0;
+  height: 100%;
+}
+
 .sd-minibar-card {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   background: var(--sd-panel);
   border: 1px solid var(--sd-line);
   border-radius: var(--sd-radius);
-  padding: 0.48rem 0.65rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.sd-minibar-card.is-embedded {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .sd-minibar-card.is-empty {

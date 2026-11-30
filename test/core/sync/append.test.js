@@ -259,4 +259,60 @@ describe('createAppendChannel', () => {
     ch.online()
     expect(ch.isStopped).toBe(true)
   })
+
+  it('finish() drains buffered data and lets in-flight and queued chunks finish before stopping', async () => {
+    let resolveFirst
+    let callCount = 0
+    const send = vi.fn().mockImplementation(() => {
+      callCount += 1
+      if (callCount === 1) {
+        return new Promise((resolve) => {
+          resolveFirst = () => resolve({ status: 200 })
+        })
+      }
+      return Promise.resolve({ status: 200 })
+    })
+
+    let pendingDrain = 'chunk-2'
+    const ch = createAppendChannel({
+      send,
+      drain: () => {
+        const out = pendingDrain
+        pendingDrain = null
+        return out
+      },
+    })
+
+    // Start chunk-1 in flight, then call finish() which drains chunk-2 behind it
+    ch.push('chunk-1')
+    expect(send).toHaveBeenCalledTimes(1)
+    ch.finish()
+    expect(ch.isStopped).toBe(false)
+    // Further pushes after finish() are ignored
+    ch.push('ignored-after-finish')
+    expect(ch.pendingCount).toBe(2)
+
+    // Completing chunk-1 automatically pumps chunk-2 and then stops
+    resolveFirst()
+    await vi.advanceTimersByTimeAsync(0)
+    await Promise.resolve()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1][0].payload).toBe('chunk-2')
+    expect(ch.pendingCount).toBe(0)
+    expect(ch.isStopped).toBe(true)
+
+    // Calling finish() when already empty stops immediately
+    const idle = createAppendChannel({ send: vi.fn() })
+    idle.finish()
+    idle.finish()
+    expect(idle.isStopped).toBe(true)
+
+    // Refused chunk during finish() drops it and stops once queue empties
+    const refuseSend = vi.fn().mockResolvedValue({ status: 400, marker: 'refused' })
+    const chRefuse = createAppendChannel({ send: refuseSend })
+    chRefuse.push('bad')
+    chRefuse.finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(chRefuse.isStopped).toBe(true)
+  })
 })

@@ -362,7 +362,6 @@ export function createInteractionTracker(opts = {}) {
       w: Math.max(0, Math.round(win.innerWidth)),
       h: Math.max(0, Math.round(win.innerHeight)),
     })
-    captureLayout()
   }
 
   function captureLayout() {

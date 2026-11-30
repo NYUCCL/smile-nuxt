@@ -119,6 +119,14 @@ export interface ProjectStats {
     tracked: number
     flagged: number
     flags: BarItem[]
+    distributions: {
+      pointerMoves: BarItem[]
+      clicks: BarItem[]
+      centerClickPct: BarItem[]
+      keystrokes: BarItem[]
+      blurs: BarItem[]
+      hiddenTime: BarItem[]
+    }
   }
   problems: Array<{
     id: string
@@ -380,34 +388,70 @@ function findInstructionsQuiz(data: JsonObject): JsonObject | null {
 }
 
 /**
- * Build a compact histogram of positive numeric values.
+ * Intake-style study duration brackets (in minutes):
+ * 2-minute intervals from 0 to 58, 5-minute intervals from 60 to 85, then 90+.
  */
-function buildHistogram(values: number[], unit: 'min' | 'sec', maxBins = 16): BarItem[] {
+const DURATION_BRACKETS = [
+  ...Array.from({ length: 30 }, (_, i) => String(i * 2)),
+  '60', '65', '70', '75', '80', '85', '90+',
+]
+
+function durationBracket(durationMs: number): string {
+  const mins = Math.floor(Math.max(0, durationMs) / 60_000)
+  if (mins < 60) return String(Math.floor(mins / 2) * 2)
+  if (mins < 90) return String(Math.floor(mins / 5) * 5)
+  return '90+'
+}
+
+function buildDurationHistogram(durationsMs: number[]): BarItem[] {
+  if (durationsMs.length === 0) return []
+  const counts = new Map<string, number>()
+  for (const ms of durationsMs) {
+    const b = durationBracket(ms)
+    counts.set(b, (counts.get(b) || 0) + 1)
+  }
+  return DURATION_BRACKETS.map(label => ({ label, value: counts.get(label) || 0 }))
+}
+
+/**
+ * Intake-style route duration brackets:
+ * 5-second intervals from 0-5s to 55-60s, 1-minute intervals from 1m to 30m, then 30m+.
+ */
+const ROUTE_DURATION_BRACKETS = [
+  ...Array.from({ length: 12 }, (_, i) => `${i * 5}-${(i + 1) * 5}s`),
+  ...Array.from({ length: 30 }, (_, i) => `${i + 1}m`),
+  '30m+',
+]
+
+function routeDurationBracket(durationMs: number): string {
+  const seconds = Math.floor(Math.max(0, durationMs) / 1000)
+  if (seconds < 60) {
+    const lo = Math.floor(seconds / 5) * 5
+    return `${lo}-${lo + 5}s`
+  }
+  const minutes = Math.floor(seconds / 60)
+  if (minutes <= 30) return `${minutes}m`
+  return '30m+'
+}
+
+function buildRouteDurationHistogram(deltasMs: number[]): BarItem[] {
+  const counts = new Map<string, number>()
+  for (const ms of deltasMs) {
+    const b = routeDurationBracket(ms)
+    counts.set(b, (counts.get(b) || 0) + 1)
+  }
+  return ROUTE_DURATION_BRACKETS.map(label => ({ label, value: counts.get(label) || 0 }))
+}
+
+function buildBracketHistogram(values: number[], upperEdges: number[], labels: string[]): BarItem[] {
   if (values.length === 0) return []
-  const sorted = [...values].sort((a, b) => a - b)
-  const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!
-  const hi = Math.max(p95, sorted[0]!, 1)
-  const rawStep = hi / Math.min(maxBins, Math.max(4, Math.ceil(Math.sqrt(values.length) * 2)))
-  const niceSteps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300]
-  const step = niceSteps.find(s => s >= rawStep) ?? Math.ceil(rawStep / 60) * 60
-  const binCount = Math.min(maxBins, Math.max(1, Math.ceil(hi / step)))
-  const counts = Array.from({ length: binCount + 1 }, () => 0)
-
+  const counts = Array.from({ length: labels.length }, () => 0)
   for (const v of values) {
-    const idx = Math.floor(v / step)
-    if (idx >= binCount) counts[binCount] = (counts[binCount] || 0) + 1
-    else counts[Math.max(0, idx)] = (counts[Math.max(0, idx)] || 0) + 1
+    const idx = upperEdges.findIndex(edge => v < edge)
+    const bin = idx === -1 ? labels.length - 1 : idx
+    counts[bin] = (counts[bin] || 0) + 1
   }
-
-  const suffix = unit === 'min' ? 'm' : 's'
-  const items: BarItem[] = []
-  for (let i = 0; i < binCount; i += 1) {
-    items.push({ label: `${i * step}${suffix}`, value: counts[i]! })
-  }
-  if (counts[binCount]! > 0) {
-    items.push({ label: `${binCount * step}${suffix}+`, value: counts[binCount]! })
-  }
-  return items
+  return labels.map((label, i) => ({ label, value: counts[i]! }))
 }
 
 function ageBucket(raw: unknown): string | null {
@@ -488,6 +532,12 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
 
   const routeDeltaMap = new Map<string, number[]>()
   const flagCounts = new Map<string, number>()
+  const pointerMoveCounts: number[] = []
+  const clickCounts: number[] = []
+  const centerClickPcts: number[] = []
+  const keystrokeCounts: number[] = []
+  const blurCounts: number[] = []
+  const hiddenSecs: number[] = []
   let trackedParticipants = 0
   let flaggedParticipants = 0
   const problems: ProjectStats['problems'] = []
@@ -617,10 +667,20 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       for (const reason of priv.withdrawData.reasons) bump(withdrawReasonCounts, reason)
     }
 
-    // Human-detection flags from interaction aggregates + webdriver
+    // Human-detection flags & interaction distributions from interaction aggregates + webdriver
     const inter = row.interactions ?? null
     const webdriver = fp?.webdriver === true
-    if (inter) trackedParticipants += 1
+    if (inter) {
+      trackedParticipants += 1
+      pointerMoveCounts.push(Math.max(0, inter.moveCount || 0))
+      clickCounts.push(Math.max(0, inter.clickCount || 0))
+      if ((inter.clickCount || 0) > 0) {
+        centerClickPcts.push(((inter.centerClickCount || 0) / inter.clickCount) * 100)
+      }
+      keystrokeCounts.push(Math.max(0, inter.keyCount || 0))
+      blurCounts.push(Math.max(0, inter.blurCount || 0))
+      hiddenSecs.push(Math.max(0, (inter.hiddenMs || 0) / 1000))
+    }
     if (inter || webdriver) {
       const triggered = evaluateHumanFlags({
         ...(inter || {}),
@@ -632,21 +692,27 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       }
     }
 
-    // Route durations from routeOrder
+    // Route durations from routeOrder (summed per route per participant, matching Intake)
     if (Array.isArray(data.routeOrder)) {
+      const routeTotals = new Map<string, number>()
       for (const step of data.routeOrder) {
         if (!isJsonObject(step) || typeof step.route !== 'string') continue
+        const route = step.route.trim()
+        if (!route) continue
         const delta = typeof step.timeDelta === 'number' && Number.isFinite(step.timeDelta) && step.timeDelta > 0
           ? step.timeDelta
           : null
         if (delta !== null) {
-          let list = routeDeltaMap.get(step.route)
-          if (!list) {
-            list = []
-            routeDeltaMap.set(step.route, list)
-          }
-          list.push(delta)
+          routeTotals.set(route, (routeTotals.get(route) || 0) + delta)
         }
+      }
+      for (const [route, totalMs] of routeTotals.entries()) {
+        let list = routeDeltaMap.get(route)
+        if (!list) {
+          list = []
+          routeDeltaMap.set(route, list)
+        }
+        list.push(totalMs)
       }
     }
   }
@@ -656,12 +722,14 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
     conditions[name] = countMapToBars(map, 20)
   }
 
-  const routeDurations: RouteDurationStat[] = [...routeDeltaMap.entries()].map(([route, deltas]) => ({
-    route,
-    count: deltas.length,
-    medianMs: median(deltas) ?? 0,
-    data: buildHistogram(deltas.map(ms => ms / 1000), 'sec', 12),
-  }))
+  const routeDurations: RouteDurationStat[] = [...routeDeltaMap.entries()]
+    .map(([route, deltas]) => ({
+      route,
+      count: deltas.length,
+      medianMs: median(deltas) ?? 0,
+      data: buildRouteDurationHistogram(deltas),
+    }))
+    .sort((a, b) => b.count - a.count)
 
   let duplicateIps = 0
   for (const n of ipCounts.values()) {
@@ -708,7 +776,7 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
     },
     dayOfWeek: DAYS.map((label, i) => ({ label, value: dayCounts[i]! })),
     hourOfDay: Array.from({ length: 24 }, (_, h) => ({ label: String(h), value: hourCounts[h]! })),
-    duration: buildHistogram(durationsMs.map(ms => ms / 60_000), 'min', 12),
+    duration: buildDurationHistogram(durationsMs),
     recruitmentService: countMapToBars(recruitmentCounts),
     conditions,
     demographics: {
@@ -754,6 +822,38 @@ export function computeProjectStats(rows: ParticipantRowForStats[]): ProjectStat
       tracked: trackedParticipants,
       flagged: flaggedParticipants,
       flags: countMapToBars(flagCounts),
+      distributions: {
+        pointerMoves: buildBracketHistogram(
+          pointerMoveCounts,
+          [1, 25, 75, 150, 300, 500, 800, 1200, 2000],
+          ['0', '1–24', '25–74', '75–149', '150–299', '300–499', '500–799', '800–1.2k', '1.2k–2k', '2k+'],
+        ),
+        clicks: buildBracketHistogram(
+          clickCounts,
+          [1, 5, 10, 20, 35, 50, 75, 100, 150],
+          ['0', '1–4', '5–9', '10–19', '20–34', '35–49', '50–74', '75–99', '100–149', '150+'],
+        ),
+        centerClickPct: buildBracketHistogram(
+          centerClickPcts,
+          [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+          ['0%', '10%', '20%', '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%'],
+        ),
+        keystrokes: buildBracketHistogram(
+          keystrokeCounts,
+          [1, 5, 15, 30, 60, 100, 150, 250, 500],
+          ['0', '1–4', '5–14', '15–29', '30–59', '60–99', '100–149', '150–249', '250–499', '500+'],
+        ),
+        blurs: buildBracketHistogram(
+          blurCounts,
+          [1, 2, 3, 4, 5, 6, 10, 20],
+          ['0', '1', '2', '3', '4', '5', '6–9', '10–19', '20+'],
+        ),
+        hiddenTime: buildBracketHistogram(
+          hiddenSecs,
+          [1, 5, 15, 30, 60, 180, 300],
+          ['0s', '1–4s', '5–14s', '15–29s', '30–59s', '1–3m', '3–5m', '5m+'],
+        ),
+      },
     },
     problems: problems.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   }
@@ -786,10 +886,86 @@ function csvCell(value: unknown): string {
   return str
 }
 
+export interface ExportTelemetrySummary {
+  tracked: boolean
+  eventCount: number
+  moveCount: number
+  clickCount: number
+  centerClickCount: number
+  centerClickPct: number | null
+  keyCount: number
+  pasteCount: number
+  copyCount: number
+  untrustedCount: number
+  blurCount: number
+  hiddenMs: number
+  webdriver: boolean
+  hasDomReplay: boolean
+  flagCount: number
+  flags: string[]
+}
+
+/**
+ * Build a compact, non-PII interaction telemetry and human-detection flag
+ * summary for project JSON/CSV exports (#40).
+ */
+export function buildExportTelemetrySummary(
+  inter: InteractionAggregateRow | null,
+  webdriver = false,
+  hasDomReplay = false,
+): ExportTelemetrySummary {
+  const moveCount = inter?.moveCount ?? 0
+  const clickCount = inter?.clickCount ?? 0
+  const centerClickCount = inter?.centerClickCount ?? 0
+  const flags = (inter || webdriver)
+    ? evaluateHumanFlags({ ...(inter || {}), webdriver }).map(f => f.code)
+    : []
+  return {
+    tracked: Boolean(inter),
+    eventCount: inter?.eventCount ?? 0,
+    moveCount,
+    clickCount,
+    centerClickCount,
+    centerClickPct: clickCount > 0 ? Math.round((centerClickCount / clickCount) * 1000) / 10 : null,
+    keyCount: inter?.keyCount ?? 0,
+    pasteCount: inter?.pasteCount ?? 0,
+    copyCount: inter?.copyCount ?? 0,
+    untrustedCount: inter?.untrustedCount ?? 0,
+    blurCount: inter?.blurCount ?? 0,
+    hiddenMs: inter?.hiddenMs ?? 0,
+    webdriver,
+    hasDomReplay,
+    flagCount: flags.length,
+    flags,
+  }
+}
+
+const TELEMETRY_CSV_HEADERS = [
+  'telemetry_tracked',
+  'telemetry_events',
+  'telemetry_moves',
+  'telemetry_clicks',
+  'telemetry_center_click_pct',
+  'telemetry_keys',
+  'telemetry_pastes',
+  'telemetry_copies',
+  'telemetry_untrusted',
+  'telemetry_blurs',
+  'telemetry_hidden_ms',
+  'telemetry_webdriver',
+  'telemetry_dom_replay',
+  'telemetry_flag_count',
+  'telemetry_flags',
+]
+
 /**
  * Convert participant export records to a flat participant-level CSV string.
  */
-export function recordsToCsv(records: Array<Record<string, unknown>>, includePrivate = false): string {
+export function recordsToCsv(
+  records: Array<Record<string, unknown>>,
+  includePrivate = false,
+  includeTelemetry = false,
+): string {
   const conditionKeys = new Set<string>()
   for (const rec of records) {
     if (isJsonObject(rec.conditions)) {
@@ -810,6 +986,7 @@ export function recordsToCsv(records: Array<Record<string, unknown>>, includePri
     'completionCode',
     'seedID',
     ...sortedCondKeys.map(k => `condition_${k}`),
+    ...(includeTelemetry ? TELEMETRY_CSV_HEADERS : []),
     ...(includePrivate ? ['private'] : []),
   ]
 
@@ -819,6 +996,26 @@ export function recordsToCsv(records: Array<Record<string, unknown>>, includePri
     const end = typeof rec.endtime === 'number' ? rec.endtime : null
     const durationMs = start !== null && end !== null && end >= start ? end - start : ''
     const conds = isJsonObject(rec.conditions) ? rec.conditions : {}
+    const tel = isJsonObject(rec.telemetry) ? rec.telemetry : {}
+    const telCols = includeTelemetry
+      ? [
+          tel.tracked ?? false,
+          tel.eventCount ?? 0,
+          tel.moveCount ?? 0,
+          tel.clickCount ?? 0,
+          tel.centerClickPct ?? '',
+          tel.keyCount ?? 0,
+          tel.pasteCount ?? 0,
+          tel.copyCount ?? 0,
+          tel.untrustedCount ?? 0,
+          tel.blurCount ?? 0,
+          tel.hiddenMs ?? 0,
+          tel.webdriver ?? false,
+          tel.hasDomReplay ?? false,
+          tel.flagCount ?? 0,
+          Array.isArray(tel.flags) ? tel.flags.join(';') : '',
+        ]
+      : []
     const row = [
       rec.id,
       rec.consented,
@@ -831,6 +1028,7 @@ export function recordsToCsv(records: Array<Record<string, unknown>>, includePri
       rec.completionCode ?? '',
       rec.seedID ?? '',
       ...sortedCondKeys.map(k => conds[k] ?? ''),
+      ...telCols,
       ...(includePrivate ? [rec.private ?? ''] : []),
     ]
     lines.push(row.map(csvCell).join(','))

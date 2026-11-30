@@ -177,6 +177,15 @@ The `meta` field specifies additional optional information about the View:
 - It can disable lightweight interaction telemetry on a specific route with
   `meta: { captureInteractions: false }` (for example, on sensitive or custom
   high-frequency views).
+- It can opt a route into `rrweb` DOM session replay with
+  `meta: { recordDOM: true }` (or
+  `meta: { recordDOM: { maskInputs: true, recordCanvas: false } }`). DOM replay
+  is off by default, masks form inputs by default, skips elements with class
+  `smile-no-record`, and is viewable in the Data Dashboard's **Playback** tab.
+  You can also enable it globally with `VITE_RECORD_DOM=true` and opt out on
+  individual routes with `meta: { recordDOM: false }`. DOM snapshots work well
+  for standard HTML, forms, and Vue views, but do not reliably replay
+  high-frame-rate `<canvas>`, WebGL, or custom physics/game loops.
 
 ::: warning IMPORTANT
 

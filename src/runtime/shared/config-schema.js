@@ -163,6 +163,11 @@ export const SETTINGS = [
     configPath: 'captureInteractions',
     description: 'Record lightweight post-consent pointer, click, keystroke timing, scroll, paste, and attention telemetry (#40). Set to false to disable globally, or meta.captureInteractions = false per route.',
   },
+  {
+    key: 'VITE_RECORD_DOM', group: 'saving', type: 'bool', default: 'false', phase: 'build', change: 'build',
+    configPath: 'recordDOM',
+    description: 'Opt-in post-consent rrweb DOM session replay (#40). Off by default; enable globally here or per route with meta.recordDOM = true. Masks inputs by default.',
+  },
 
   // --- Experiment ------------------------------------------------------------
   {

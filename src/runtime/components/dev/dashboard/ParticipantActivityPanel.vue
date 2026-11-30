@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { Activity, CheckCircle2, Clock, RefreshCw, ShieldAlert } from 'lucide-vue-next'
+import { Activity, ArrowRight, CheckCircle2, Clock, RefreshCw, ShieldAlert } from 'lucide-vue-next'
 import { EVENT_TYPE, base64ToBytes, decodeInteractionChunk } from '../../../core/telemetry/codec.js'
 import { computeInteractionFeatures, evaluateHumanFlags } from '../../../core/telemetry/features.js'
 import { formatDate, formatDuration } from './dashboardFormat.js'
@@ -166,7 +166,7 @@ function fmtPct(val) {
     <div class="sd-card">
       <div class="sd-act-head">
         <div class="sd-card-title">
-          <Activity class="size-3.5 inline mr-1" />
+          <Activity class="size-3.5 shrink-0" />
           Interaction Telemetry &amp; Human-Detection Signals
           <span
             v-if="payload?.totals"
@@ -200,7 +200,7 @@ function fmtPct(val) {
         Loading interaction telemetry…
       </p>
       <template v-else>
-        <!-- Route + visit selector -->
+        <!-- Route + visit selector (All visits separate from chronological sequence with arrows) -->
         <div
           v-if="visits.length > 0"
           class="sd-visit-pills"
@@ -214,25 +214,38 @@ function fmtPct(val) {
             <span>All visits</span>
             <span class="sd-pill-count">{{ payload.totals.eventCount }}</span>
           </button>
-          <button
-            v-for="v in visits"
+          <span
+            class="sd-seq-divider"
+            aria-hidden="true"
+          />
+          <template
+            v-for="(v, idx) in visits"
             :key="`${v.route}#${v.visit}`"
-            type="button"
-            class="sd-visit-pill"
-            :class="{ active: selectedVisitKey === `${v.route}#${v.visit}` }"
-            @click="selectedVisitKey = `${v.route}#${v.visit}`"
           >
-            <span>{{ v.route }}</span>
-            <span
-              v-if="v.visit > 0"
-              class="sd-pill-sub"
-            >#{{ v.visit }}</span>
-            <span class="sd-pill-count">{{ v.eventCount }}</span>
-            <span
-              v-if="v.hasDomReplay"
-              class="sd-dom-tag"
-            >DOM</span>
-          </button>
+            <ArrowRight
+              v-if="idx > 0"
+              class="size-3 sd-seq-arrow"
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              class="sd-visit-pill"
+              :class="{ active: selectedVisitKey === `${v.route}#${v.visit}` }"
+              @click="selectedVisitKey = `${v.route}#${v.visit}`"
+            >
+              <span class="sd-seq-num">{{ idx + 1 }}</span>
+              <span>{{ v.route }}</span>
+              <span
+                v-if="v.visit > 0"
+                class="sd-pill-sub"
+              >#{{ v.visit }}</span>
+              <span class="sd-pill-count">{{ v.eventCount }}</span>
+              <span
+                v-if="v.hasDomReplay"
+                class="sd-dom-tag"
+              >DOM</span>
+            </button>
+          </template>
         </div>
 
         <!-- Flags callout -->
@@ -348,7 +361,7 @@ function fmtPct(val) {
     <!-- Synced session activity timeline -->
     <div class="sd-card">
       <div class="sd-card-title">
-        <Clock class="size-3.5 inline mr-1" />
+        <Clock class="size-3.5 shrink-0" />
         Session Activity Timeline
         <span class="sd-muted">· {{ timelineEvents.length }} notable {{ timelineEvents.length === 1 ? 'event' : 'events' }}</span>
       </div>
@@ -426,6 +439,9 @@ function fmtPct(val) {
 }
 
 .sd-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: var(--sd-font-xs);
   font-weight: 600;
   color: var(--sd-text);
@@ -440,7 +456,8 @@ function fmtPct(val) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.2rem;
+  width: var(--sd-control-h);
+  height: var(--sd-control-h);
   border-radius: var(--sd-radius);
   color: var(--sd-text-muted);
   cursor: pointer;
@@ -451,12 +468,6 @@ function fmtPct(val) {
   color: var(--sd-text);
 }
 
-.sd-help {
-  font-size: var(--sd-font-xs);
-  color: var(--sd-text-muted);
-  margin: 0;
-}
-
 .sd-help.is-error {
   color: var(--sd-error);
 }
@@ -464,15 +475,37 @@ function fmtPct(val) {
 .sd-visit-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sd-seq-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 0.2rem;
+  background: var(--sd-line);
+  flex: 0 0 auto;
+}
+
+.sd-seq-arrow {
+  flex: 0 0 auto;
+  color: var(--sd-text-muted);
+  opacity: 0.65;
+}
+
+.sd-seq-num {
+  font-size: 9.5px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  color: var(--sd-text-muted);
+  opacity: 0.8;
 }
 
 .sd-visit-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.18rem 0.55rem;
-  border-radius: 999px;
+  padding: 0.22rem 0.5rem;
+  border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
   background: var(--sd-bg);
   color: var(--sd-text-muted);
@@ -486,9 +519,9 @@ function fmtPct(val) {
 }
 
 .sd-visit-pill.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
-  border-color: var(--sd-solid);
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+  border-color: var(--sd-accent);
 }
 
 .sd-pill-count,
@@ -568,7 +601,7 @@ function fmtPct(val) {
   font-size: 10px;
   font-weight: 600;
   padding: 0.05rem 0.4rem;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .sd-sev-pill.is-high {

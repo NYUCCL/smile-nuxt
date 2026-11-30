@@ -61,15 +61,20 @@ export default function createTimeline(api) {
   })
 
   // Demographic survey (3-page built-in form)
+  // `meta.recordDOM: true` opts a view into post-consent DOM session replay
+  // (viewable in /dev Data Dashboard -> Playback). Omit it or set `false` on
+  // views with complex animations, <canvas>, WebGL, or to reduce DB storage.
   timeline.pushSeqView({
     name: 'demograph',
     component: 'DemographicSurveyView',
+    meta: { recordDOM: true },
   })
 
   // Window sizer (ensures browser meets minimum size)
   timeline.pushSeqView({
     name: 'windowsizer',
     component: 'WindowSizerView',
+    meta: { recordDOM: true },
   })
 
   // Your custom task — edit components/MyTaskView.vue
@@ -80,6 +85,8 @@ export default function createTimeline(api) {
     // the view waits for them, so stimuli appear at once (see the docs,
     // "Images and Video > Preloading"):
     // preload: ['stimuli/*.png', 'instructions/intro.mp4'],
+    // Set recordDOM: false (or remove it) if your task uses complex animations, <canvas>, or WebGL.
+    meta: { recordDOM: true },
   })
 
   // Example Stroop task — a color-word interference experiment
@@ -87,6 +94,7 @@ export default function createTimeline(api) {
   timeline.pushSeqView({
     name: 'stroop',
     component: markRaw(StroopExpView),
+    meta: { recordDOM: true },
   })
 
   // Debriefing — explains the study to participants
@@ -96,19 +104,21 @@ export default function createTimeline(api) {
     props: {
       debriefText: markRaw(DebriefText),
     },
+    meta: { recordDOM: true },
   })
 
   // Device survey (browser, OS, screen size metadata)
   timeline.pushSeqView({
     name: 'device',
     component: 'DeviceSurveyView',
+    meta: { recordDOM: true },
   })
 
   // Task feedback survey (this is the last form before completion)
   timeline.pushSeqView({
     name: 'feedback',
     component: 'TaskFeedbackSurveyView',
-    meta: { setDone: true },
+    meta: { setDone: true, recordDOM: true },
   })
 
   // Thanks / completion page
@@ -118,6 +128,7 @@ export default function createTimeline(api) {
     meta: {
       requiresDone: true,
       resetApp: api.getConfig('allowRepeats'),
+      recordDOM: true,
     },
   })
 
@@ -128,6 +139,7 @@ export default function createTimeline(api) {
     meta: {
       requiresWithdraw: true,
       resetApp: api.getConfig('allowRepeats'),
+      recordDOM: true,
     },
   })
 

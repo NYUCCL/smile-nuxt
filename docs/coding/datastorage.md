@@ -420,7 +420,9 @@ You can browse and download data directly from the **Data Dashboard** in dev mod
 
 By default, the dashboard shows only projects belonging to the current repository's
 `owner` and `repo` (across branches and `live`/`test` modes). Set `SMILE_DASHBOARD_SCOPE=all`
-on the server to view every project in a shared database.
+on the server to view every project in a shared database. See
+[Data Dashboard](/dashboard) for a full walkthrough of dashboard views and data
+quality checks.
 
 ### Capturing browser console logs
 
@@ -594,3 +596,31 @@ Commonly used actions (most have an API equivalent you should prefer):
    not with the participant's `data`, so it can be kept out of shared datasets.
 4. **Reactivity:** the store is reactive, so changes to it update every
    component that uses it.
+
+## Session DOM replay (`recordDOM`)
+
+SMILE supports opt-in post-consent DOM session replay powered by `rrweb`, stored
+in the separate `dom_replay_chunks` table (not inside the participant's `data`
+JSON) and played back in the [Data Dashboard's](/dashboard#participants) **Playback** tab alongside
+interaction markers (clicks, pastes, steps, blur/hidden bands, and console
+errors).
+
+- **Opt-in only:** disabled by default. Enable per route with
+  `meta: { recordDOM: true }` (or `{ maskInputs?: boolean, recordCanvas?: boolean }`)
+  in `design.js`, or globally with `VITE_RECORD_DOM=true` (and opt out per route
+  with `meta: { recordDOM: false }`). The `rrweb` library is loaded dynamically
+  only when a consented participant enters a route with DOM recording enabled.
+- **Privacy defaults:** `maskAllInputs` is enabled by default so typed text is
+  masked in the recording, and keydown events inside text inputs (`<input>`,
+  `<textarea>`, `contenteditable`) are not recorded unless `maskInputs: false`
+  is set. Non-input keypresses (such as task response keys like `R`, `B`, `G`,
+  or `Space`) are recorded as custom replay events and shown as a floating
+  keycap overlay during playback. Add class `smile-no-record` to any element to
+  exclude it from snapshots, or `smile-ignore-record` to ignore input events on
+  an element. Dev tools chrome (`.sd-root`) is excluded automatically.
+- **Known limitation (`<canvas>` / WebGL / custom games):** `rrweb` records DOM
+  snapshots and DOM mutations. It works for standard HTML, surveys, instructions,
+  and Vue-rendered trials, but does not faithfully capture high-frame-rate
+  `<canvas>`, WebGL, or interactive physics/game loops. Deterministic state
+  recording and replay for interactive games is outside the scope of DOM
+  snapshots and is better handled by a task-specific or add-on recording layer.

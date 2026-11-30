@@ -5,7 +5,6 @@ import MiniBarChart from './MiniBarChart.vue'
 import RouteDurationCharts from './RouteDurationCharts.vue'
 import GeoMapChart from './GeoMapChart.vue'
 import { formatDuration, formatBytes } from './dashboardFormat.js'
-import { FLAG_DEFINITIONS } from '../../../core/telemetry/features.js'
 
 const props = defineProps({
   projectId: {
@@ -132,12 +131,17 @@ const hasHumanDetection = computed(() => {
   return Boolean(hd && (hd.tracked > 0 || hd.flagged > 0))
 })
 
-const triggeredFlagNotes = computed(() => {
-  const items = props.stats?.humanDetection?.flags ?? []
-  const byLabel = new Map(Object.values(FLAG_DEFINITIONS).map(d => [d.label, d]))
-  return items
-    .map(item => byLabel.get(item.label))
-    .filter(Boolean)
+const interactionDistributions = computed(() => {
+  const dist = props.stats?.humanDetection?.distributions
+  if (!dist) return []
+  return filterCharts([
+    { title: 'Pointer Moves / Participant', data: dist.pointerMoves, tickInterval: 2 },
+    { title: 'Clicks / Participant', data: dist.clicks, tickInterval: 2 },
+    { title: 'Keystrokes / Participant', data: dist.keystrokes, tickInterval: 2 },
+    { title: 'Center-Click Rate', data: dist.centerClickPct, tickInterval: 2 },
+    { title: 'Window Blurs', data: dist.blurs, tickInterval: 2 },
+    { title: 'Tab Hidden Time', data: dist.hiddenTime, tickInterval: 2 },
+  ])
 })
 </script>
 
@@ -197,9 +201,9 @@ const triggeredFlagNotes = computed(() => {
           <span class="sd-kpi-label">
             <AlertTriangle
               v-if="summary.withErrors > 0"
-              class="size-3 inline mr-1"
+              class="size-3 shrink-0"
             />
-            Save issues
+            <span>Save issues</span>
           </span>
           <span
             class="sd-kpi-val"
@@ -215,59 +219,43 @@ const triggeredFlagNotes = computed(() => {
           <Clock class="size-3.5" />
           <h3>Time &amp; Duration</h3>
         </div>
-        <div class="sd-chart-row">
+        <div class="sd-vchart-grid">
           <MiniBarChart
             :data="stats.dayOfWeek"
             title="Day of Week"
-            :height="76"
-            :width="140"
+            :height="88"
+            :width="180"
+            full-width
           />
           <MiniBarChart
             :data="stats.hourOfDay"
             title="Hour of Day"
-            :height="76"
-            :width="250"
+            :height="88"
+            :width="240"
             :tick-interval="4"
+            full-width
           />
           <MiniBarChart
             v-if="stats.duration?.length"
             :data="stats.duration"
             title="Duration (min)"
-            :height="76"
-            :width="220"
-            :tick-interval="Math.max(1, Math.ceil(stats.duration.length / 5))"
+            :height="88"
+            :tick-interval="5"
+            full-width
           />
         </div>
       </section>
 
-      <!-- Geographic location (adapted from intake GeoLocationMap) -->
+      <!-- Route durations -->
       <section
-        v-if="geoPoints.length > 0 || locationCharts.length > 0"
+        v-if="stats.routeDurations?.length"
         class="sd-ov-section"
       >
         <div class="sd-ov-heading">
-          <Globe class="size-3.5" />
-          <h3>Geographic Distribution</h3>
+          <Workflow class="size-3.5" />
+          <h3>Route Durations</h3>
         </div>
-        <GeoMapChart
-          v-if="geoPoints.length > 0"
-          :points="geoPoints"
-          :total-records="summary.total"
-          :source="geoSource"
-          :ip-summary="ipSummary"
-        />
-        <div
-          v-if="locationCharts.length > 0"
-          class="sd-hchart-grid"
-        >
-          <MiniBarChart
-            v-for="c in locationCharts"
-            :key="c.title"
-            :data="c.data"
-            :title="c.title"
-            orientation="horizontal"
-          />
-        </div>
+        <RouteDurationCharts :route-durations="stats.routeDurations" />
       </section>
 
       <!-- Conditions & recruitment -->
@@ -296,16 +284,43 @@ const triggeredFlagNotes = computed(() => {
         </div>
       </section>
 
-      <!-- Route durations -->
+      <!-- Human detection & interaction signals (#40) -->
       <section
-        v-if="stats.routeDurations?.length"
+        v-if="hasHumanDetection"
         class="sd-ov-section"
       >
         <div class="sd-ov-heading">
-          <Workflow class="size-3.5" />
-          <h3>Route Durations</h3>
+          <ShieldAlert class="size-3.5" />
+          <h3>Interaction Signals &amp; Human Detection</h3>
+          <span class="sd-ov-meta">
+            {{ stats.humanDetection.tracked }} tracked {{ stats.humanDetection.tracked === 1 ? 'participant' : 'participants' }}
+            · {{ stats.humanDetection.flagged }} flagged
+          </span>
         </div>
-        <RouteDurationCharts :route-durations="stats.routeDurations" />
+        <div
+          v-if="interactionDistributions.length > 0"
+          class="sd-hchart-grid"
+        >
+          <MiniBarChart
+            v-for="c in interactionDistributions"
+            :key="c.title"
+            :data="c.data"
+            :title="c.title"
+            :height="84"
+            :tick-interval="c.tickInterval"
+            full-width
+          />
+        </div>
+        <div
+          v-if="stats.humanDetection.flags?.length"
+          class="sd-hchart-grid"
+        >
+          <MiniBarChart
+            :data="stats.humanDetection.flags"
+            title="Triggered Flags"
+            orientation="horizontal"
+          />
+        </div>
       </section>
 
       <!-- Feedback, Quiz & Withdraw -->
@@ -408,46 +423,34 @@ const triggeredFlagNotes = computed(() => {
         </div>
       </section>
 
-      <!-- Human detection & interaction signals (#40) -->
+      <!-- Geographic distribution -->
       <section
-        v-if="hasHumanDetection"
+        v-if="geoPoints.length > 0 || locationCharts.length > 0"
         class="sd-ov-section"
       >
         <div class="sd-ov-heading">
-          <ShieldAlert class="size-3.5" />
-          <h3>Interaction Signals &amp; Human Detection</h3>
+          <Globe class="size-3.5" />
+          <h3>Geographic Distribution</h3>
         </div>
-        <p class="sd-hd-meta">
-          {{ stats.humanDetection.tracked }} tracked {{ stats.humanDetection.tracked === 1 ? 'participant' : 'participants' }}
-          · {{ stats.humanDetection.flagged }} flagged
-        </p>
+        <GeoMapChart
+          v-if="geoPoints.length > 0"
+          :points="geoPoints"
+          :total-records="summary.total"
+          :source="geoSource"
+          :ip-summary="ipSummary"
+          :extra-charts="locationCharts"
+        />
         <div
-          v-if="stats.humanDetection.flags?.length"
-          class="sd-hd-row"
+          v-else-if="locationCharts.length > 0"
+          class="sd-hchart-grid"
         >
-          <div class="sd-hd-chart">
-            <MiniBarChart
-              :data="stats.humanDetection.flags"
-              title="Triggered Flags"
-              orientation="horizontal"
-            />
-          </div>
-          <div
-            v-if="triggeredFlagNotes.length"
-            class="sd-hd-legend"
-          >
-            <div class="sd-hd-legend-title">
-              Why these flags matter
-            </div>
-            <ul class="sd-hd-legend-list">
-              <li
-                v-for="def in triggeredFlagNotes"
-                :key="def.code"
-              >
-                <strong>{{ def.label }}:</strong> {{ def.description }}
-              </li>
-            </ul>
-          </div>
+          <MiniBarChart
+            v-for="c in locationCharts"
+            :key="c.title"
+            :data="c.data"
+            :title="c.title"
+            orientation="horizontal"
+          />
         </div>
       </section>
     </div>
@@ -474,14 +477,15 @@ const triggeredFlagNotes = computed(() => {
 .sd-overview-body {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  max-width: 1180px;
+  gap: 1.15rem;
+  width: 100%;
+  max-width: 1080px;
 }
 
 .sd-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.6rem;
 }
 
 .sd-kpi-card {
@@ -509,6 +513,9 @@ const triggeredFlagNotes = computed(() => {
 }
 
 .sd-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
 }
@@ -537,7 +544,8 @@ const triggeredFlagNotes = computed(() => {
 .sd-ov-section {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
+  width: 100%;
 }
 
 .sd-ov-heading {
@@ -546,7 +554,7 @@ const triggeredFlagNotes = computed(() => {
   gap: 0.45rem;
   color: var(--sd-text-muted);
   border-bottom: 1px solid var(--sd-line);
-  padding-bottom: 0.3rem;
+  padding-bottom: 0.35rem;
 }
 
 .sd-ov-heading h3 {
@@ -556,58 +564,69 @@ const triggeredFlagNotes = computed(() => {
   margin: 0;
 }
 
-.sd-chart-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: flex-start;
+.sd-ov-meta {
+  margin-left: auto;
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.sd-geo-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: flex-start;
+.sd-vchart-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.75fr) minmax(220px, 1.15fr) minmax(280px, 1.6fr);
+  gap: 0.6rem;
+  align-items: stretch;
+  width: 100%;
 }
 
-.sd-geo-bars {
-  flex: 1 1 260px;
+@media (max-width: 780px) {
+  .sd-vchart-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sd-hchart-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 232px);
-  gap: 0.5rem;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.6rem;
+  align-items: stretch;
+  width: 100%;
 }
 
 .sd-fb-texts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 380px));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.6rem;
+  align-items: stretch;
+  width: 100%;
 }
 
 .sd-fb-text-card {
   border: 1px solid var(--sd-line);
   border-radius: var(--sd-radius);
   background: var(--sd-panel);
-  padding: 0.48rem 0.65rem;
+  padding: 0.5rem 0.65rem;
+  height: 180px;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
 }
 
 .sd-fb-text-title {
+  flex: 0 0 auto;
   font-size: var(--sd-font-xs);
   font-weight: 500;
   color: var(--sd-text-muted);
 }
 
 .sd-fb-text-list {
+  flex: 1 1 0;
+  min-height: 0;
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 160px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -623,54 +642,5 @@ const triggeredFlagNotes = computed(() => {
 
 .sd-fb-text-list li:last-child {
   border-bottom: none;
-}
-
-.sd-hd-meta {
-  font-size: var(--sd-font-xs);
-  color: var(--sd-text-muted);
-  margin: 0;
-}
-
-.sd-hd-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: flex-start;
-}
-
-.sd-hd-chart {
-  flex: 0 0 232px;
-}
-
-.sd-hd-legend {
-  flex: 1 1 320px;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  background: var(--sd-panel);
-  padding: 0.55rem 0.7rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.sd-hd-legend-title {
-  font-size: var(--sd-font-xs);
-  font-weight: 600;
-  color: var(--sd-text);
-}
-
-.sd-hd-legend-list {
-  margin: 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: var(--sd-font-xs);
-  color: var(--sd-text-muted);
-  line-height: 1.4;
-}
-
-.sd-hd-legend-list strong {
-  color: var(--sd-text);
 }
 </style>

@@ -32,7 +32,7 @@ function truncateRoute(route, maxLength = 18) {
 <template>
   <div
     v-if="routeDurations.length > 0"
-    class="sd-route-charts"
+    class="sd-route-card"
   >
     <div class="sd-route-pills">
       <button
@@ -53,27 +53,34 @@ function truncateRoute(route, maxLength = 18) {
       v-if="selectedRoute"
       :data="selectedRoute.data"
       :title="`${selectedRoute.route} · ${selectedRoute.count} visits (med ${formatDuration(selectedRoute.medianMs)})`"
-      :height="76"
-      :width="220"
-      :tick-interval="Math.max(1, Math.ceil(selectedRoute.data.length / 5))"
+      :height="100"
+      :tick-interval="6"
+      full-width
+      embedded
     />
   </div>
 </template>
 
 <style scoped>
-.sd-route-charts {
+.sd-route-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.55rem;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--sd-radius);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-panel);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .sd-route-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
-  flex: 1 1 220px;
-  max-width: 440px;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--sd-line);
 }
 
 .sd-route-pill {
@@ -84,7 +91,7 @@ function truncateRoute(route, maxLength = 18) {
   font-size: var(--sd-font-xs);
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
-  background: var(--sd-panel);
+  background: var(--sd-bg);
   color: var(--sd-text-muted);
   cursor: pointer;
 }
@@ -95,9 +102,9 @@ function truncateRoute(route, maxLength = 18) {
 }
 
 .sd-route-pill.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
-  border-color: var(--sd-solid);
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+  border-color: var(--sd-accent);
 }
 
 .sd-route-pill-meta {

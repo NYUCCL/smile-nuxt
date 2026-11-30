@@ -193,4 +193,35 @@ describe('console-capture plugin', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('pauses console capture on non-experiment /dev views (dashboard/docs/config) and resumes in devmode', async () => {
+    const { useRouter } = await import('#imports')
+    const { reactive } = await import('vue')
+    const currentRoute = reactive({ value: { path: '/dev/task' } })
+    vi.mocked(useRouter).mockReturnValue({ currentRoute })
+
+    store.config.captureConsoleLogs = true
+    store.dev.mainView = 'devmode'
+    startPlugin()
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.consoleActive).toBe(true)
+
+    // Switch to Data Dashboard under /dev -> pauses capture and drains buffered entries
+    console.warn('before dashboard')
+    store.dev.mainView = 'dashboard'
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.consoleActive).toBe(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Warnings logged while on dashboard are not captured
+    console.warn('dashboard chatter')
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Returning to devmode resumes capture
+    store.dev.mainView = 'devmode'
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.consoleActive).toBe(true)
+  })
 })

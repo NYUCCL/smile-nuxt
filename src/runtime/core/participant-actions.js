@@ -42,6 +42,8 @@ export function withBase(baseURL, name) {
  * @returns {void}
  */
 export function resetLocalState(store, baseURL) {
+  // Mark resetting before navigating so pagehide telemetry handlers do not re-persist old queues.
+  if (store.browserEphemeral) store.browserEphemeral.resetting = true
   // Stop snapshots first: otherwise the write made as the page closes puts the state back.
   store.stopSnapshots()
   if (typeof localStorage !== 'undefined') {
@@ -49,6 +51,7 @@ export function resetLocalState(store, baseURL) {
     localStorage.removeItem(legacyDataKey(store.config.localStorageKey))
     localStorage.removeItem(`${store.config.localStorageKey}_console_queue`)
     localStorage.removeItem(`${store.config.localStorageKey}_interaction_queue`)
+    localStorage.removeItem(`${store.config.localStorageKey}_interaction_visits`)
   }
   if (typeof sessionStorage !== 'undefined') {
     sessionStorage.removeItem(`${store.config.localStorageKey}_console_session`)

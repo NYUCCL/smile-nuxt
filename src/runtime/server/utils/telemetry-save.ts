@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { useDB } from './db'
-import { consoleLogs, interactionChunks, participants, projects } from '../database/schema'
+import { consoleLogs, domReplayChunks, interactionChunks, participants, projects } from '../database/schema'
 import { isJsonObject, type JsonObject, type Refusal } from './participant-save'
 import { buildProjectId, getCurrentProjectInfo } from './project'
 import { decodeInteractionChunk, computeChunkAggregates } from '../../core/telemetry/codec.js'
@@ -9,11 +9,23 @@ import type { InteractionAggregateRow } from './dashboard-stats'
 
 type DB = ReturnType<typeof useDB>
 
-/** Max request bytes for a telemetry batch (wire or unzipped). */
+/** Max request bytes for a pre-consent console-log batch (wire or unzipped). */
 export const MAX_CONSOLE_LOG_BODY_BYTES = 150_000
+
+/** Max request bytes for a post-consent telemetry batch (supports gzipped rrweb snapshots). */
+export const MAX_TELEMETRY_BODY_BYTES = 750_000
+
+/** Max decoded JSON bytes for one rrweb DOM replay chunk. */
+export const MAX_DOM_REPLAY_STREAM_BYTES = 4_000_000
+
+/** Max stored DOM replay chunks per participant (runaway guard). */
+export const MAX_DOM_REPLAY_CHUNKS_PER_PARTICIPANT = 300
 
 /** Max stored console-log batches per client sessionId (runaway loop guard). */
 export const MAX_LOG_BATCHES_PER_SESSION = 200
+
+/** Max unlinked pre-consent console-log batches kept per project (FIFO rolling cap). */
+export const MAX_PRECONSENT_LOG_BATCHES_PER_PROJECT = 500
 
 /** Max entries accepted in a single batch. */
 export const MAX_LOG_ENTRIES_PER_BATCH = 200
@@ -182,6 +194,27 @@ export async function storeConsoleLogBatch(
         isNull(consoleLogs.participantId),
       ))
   }
+  else if (!existing) {
+    // Bound unauthenticated pre-consent storage per project with FIFO pruning
+    const preCountRow = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(consoleLogs)
+      .where(and(eq(consoleLogs.projectId, projectId), isNull(consoleLogs.participantId)))
+      .get()
+    const excess = (Number(preCountRow?.n) || 0) - MAX_PRECONSENT_LOG_BATCHES_PER_PROJECT
+    if (excess > 0) {
+      const oldest = await db
+        .select({ id: consoleLogs.id })
+        .from(consoleLogs)
+        .where(and(eq(consoleLogs.projectId, projectId), isNull(consoleLogs.participantId)))
+        .orderBy(asc(consoleLogs.id))
+        .limit(excess)
+        .all()
+      if (oldest.length > 0) {
+        await db.delete(consoleLogs).where(inArray(consoleLogs.id, oldest.map(r => r.id)))
+      }
+    }
+  }
 
   return { ok: true, duplicate: !!existing }
 }
@@ -338,6 +371,159 @@ export async function storeInteractionChunk(
     })
     .onConflictDoNothing({
       target: [interactionChunks.participantId, interactionChunks.route, interactionChunks.visit, interactionChunks.seq],
+    })
+
+  return { ok: true, duplicate: false }
+}
+
+export interface ParsedDomReplayChunk {
+  route: string
+  visit: number
+  seq: number
+  gzippedStream: Buffer
+  eventCount: number
+  tStart: number
+  tEnd: number
+}
+
+/**
+ * Validates and normalizes an opt-in rrweb DOM replay chunk payload:
+ * `{ route, visit, seq, stream (base64 raw or gzip JSON array), encoding?: 'raw' | 'gzip' }`.
+ */
+export function parseDomReplayChunk(body: JsonObject): { ok: true, chunk: ParsedDomReplayChunk } | Refusal {
+  const { route, visit, seq, stream, encoding } = body
+  if (typeof route !== 'string' || route.trim().length === 0 || route.length > 120) {
+    return refuse(400, '"route" must be a non-empty string (max 120 chars)')
+  }
+  if (typeof visit !== 'number' || !Number.isSafeInteger(visit) || visit < 0) {
+    return refuse(400, '"visit" must be a non-negative integer')
+  }
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+    return refuse(400, '"seq" must be a non-negative integer')
+  }
+  if (typeof stream !== 'string' || stream.length === 0) {
+    return refuse(400, '"stream" must be a non-empty base64 string')
+  }
+  if (encoding !== undefined && encoding !== 'raw' && encoding !== 'gzip') {
+    return refuse(400, '"encoding" must be "raw" or "gzip"')
+  }
+
+  let wire: Buffer
+  try {
+    wire = Buffer.from(stream, 'base64')
+  }
+  catch {
+    return refuse(400, '"stream" is not valid base64')
+  }
+  if (wire.length === 0) {
+    return refuse(400, '"stream" decoded to empty buffer')
+  }
+
+  const isGzip = encoding === 'gzip' || (wire.length >= 2 && wire[0] === 0x1F && wire[1] === 0x8B)
+  let rawBytes: Buffer
+  let gzippedStream: Buffer
+  if (isGzip) {
+    try {
+      rawBytes = gunzipSync(wire, { maxOutputLength: MAX_DOM_REPLAY_STREAM_BYTES })
+    }
+    catch {
+      return refuse(400, 'Could not decompress gzipped DOM replay stream')
+    }
+    gzippedStream = wire
+  }
+  else {
+    if (wire.length > MAX_DOM_REPLAY_STREAM_BYTES) {
+      return refuse(413, `DOM replay stream exceeds ${MAX_DOM_REPLAY_STREAM_BYTES} bytes`)
+    }
+    rawBytes = wire
+    gzippedStream = gzipSync(rawBytes)
+  }
+
+  let events: unknown
+  try {
+    events = JSON.parse(rawBytes.toString('utf8'))
+  }
+  catch {
+    return refuse(400, 'Invalid JSON in DOM replay stream')
+  }
+
+  if (!Array.isArray(events) || events.length === 0) {
+    return refuse(400, 'DOM replay stream must be a non-empty JSON array of events')
+  }
+
+  let tStart = Infinity
+  let tEnd = -Infinity
+  for (const ev of events) {
+    if (!isJsonObject(ev) || typeof ev.type !== 'number' || typeof ev.timestamp !== 'number' || !Number.isFinite(ev.timestamp)) {
+      return refuse(400, 'Each DOM replay event must be an object with numeric "type" and "timestamp"')
+    }
+    const ts = Math.round(ev.timestamp)
+    if (ts < tStart) tStart = ts
+    if (ts > tEnd) tEnd = ts
+  }
+
+  return {
+    ok: true,
+    chunk: {
+      route: route.trim(),
+      visit,
+      seq,
+      gzippedStream,
+      eventCount: events.length,
+      tStart: Number.isFinite(tStart) ? tStart : 0,
+      tEnd: Number.isFinite(tEnd) ? tEnd : 0,
+    },
+  }
+}
+
+/**
+ * Stores one rrweb DOM replay chunk idempotently on `(participant_id, route, visit, seq)`.
+ * Enforces the per-participant chunk cap (429 when exceeded).
+ */
+export async function storeDomReplayChunk(
+  db: DB,
+  params: { participantId: string, chunk: ParsedDomReplayChunk },
+): Promise<{ ok: true, duplicate: boolean } | Refusal> {
+  const { participantId, chunk } = params
+  const existing = await db
+    .select({ id: domReplayChunks.id })
+    .from(domReplayChunks)
+    .where(and(
+      eq(domReplayChunks.participantId, participantId),
+      eq(domReplayChunks.route, chunk.route),
+      eq(domReplayChunks.visit, chunk.visit),
+      eq(domReplayChunks.seq, chunk.seq),
+    ))
+    .get()
+
+  if (existing) {
+    return { ok: true, duplicate: true }
+  }
+
+  const countRow = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(domReplayChunks)
+    .where(eq(domReplayChunks.participantId, participantId))
+    .get()
+  if ((Number(countRow?.n) || 0) >= MAX_DOM_REPLAY_CHUNKS_PER_PARTICIPANT) {
+    return refuse(429, `DOM replay chunk limit reached (${MAX_DOM_REPLAY_CHUNKS_PER_PARTICIPANT} chunks per participant)`)
+  }
+
+  await db
+    .insert(domReplayChunks)
+    .values({
+      participantId,
+      route: chunk.route,
+      visit: chunk.visit,
+      seq: chunk.seq,
+      stream: chunk.gzippedStream,
+      eventCount: chunk.eventCount,
+      tStart: chunk.tStart,
+      tEnd: chunk.tEnd,
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing({
+      target: [domReplayChunks.participantId, domReplayChunks.route, domReplayChunks.visit, domReplayChunks.seq],
     })
 
   return { ok: true, duplicate: false }

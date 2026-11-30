@@ -131,18 +131,21 @@ export default function createTimeline(api) {
   timeline.pushSeqView({
     name: 'demograph',
     component: 'DemographicSurveyView',
+    meta: { recordDOM: true },
   })
 
   // Window sizer
   timeline.pushSeqView({
     name: 'windowsizer',
     component: 'WindowSizerView',
+    meta: { recordDOM: true },
   })
 
   // Instructions
   timeline.pushSeqView({
     name: 'instructions',
     component: 'InstructionsView',
+    meta: { recordDOM: true },
   })
 
   // Instructions quiz
@@ -154,6 +157,7 @@ export default function createTimeline(api) {
       returnTo: 'instructions',
       randomizeQandA: true,
     },
+    meta: { recordDOM: true },
   })
 
   // Main experiment (demo task)
@@ -161,6 +165,7 @@ export default function createTimeline(api) {
     name: 'exp',
     path: '/experiment',
     component: 'ExpView',
+    meta: { recordDOM: true },
   })
 
   // Randomized branching routes
@@ -168,11 +173,13 @@ export default function createTimeline(api) {
   timeline.registerView({
     name: 'number',
     component: 'FavoriteNumber',
+    meta: { recordDOM: true },
   })
 
   timeline.registerView({
     name: 'color',
     component: 'FavoriteColor',
+    meta: { recordDOM: true },
   })
 
   timeline.pushRandomizedNode({
@@ -184,12 +191,14 @@ export default function createTimeline(api) {
   timeline.pushSeqView({
     name: 'compsteps',
     component: markRaw(ComponentStepsView),
+    meta: { recordDOM: true },
   })
 
   // Stroop experiment (custom component)
   timeline.pushSeqView({
     name: 'stroop',
     component: markRaw(StroopExpView),
+    meta: { recordDOM: true },
   })
 
   // Debriefing form
@@ -199,19 +208,21 @@ export default function createTimeline(api) {
     props: {
       debriefText: markRaw(DebriefText),
     },
+    meta: { recordDOM: true },
   })
 
   // Device survey
   timeline.pushSeqView({
     name: 'device',
     component: 'DeviceSurveyView',
+    meta: { recordDOM: true },
   })
 
   // Task feedback survey (this is the last form)
   timeline.pushSeqView({
     name: 'feedback',
     component: 'TaskFeedbackSurveyView',
-    meta: { setDone: true },
+    meta: { setDone: true, recordDOM: true },
   })
 
   // Thanks/submit page
@@ -221,6 +232,7 @@ export default function createTimeline(api) {
     meta: {
       requiresDone: true,
       resetApp: api.getConfig('allowRepeats'),
+      recordDOM: true,
     },
   })
 
@@ -256,6 +268,7 @@ export default function createTimeline(api) {
     meta: {
       requiresWithdraw: true,
       resetApp: api.getConfig('allowRepeats'),
+      recordDOM: true,
     },
     component: 'WithdrawView',
   })

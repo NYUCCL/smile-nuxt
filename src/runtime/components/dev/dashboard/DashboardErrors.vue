@@ -221,7 +221,7 @@ const preConsentCount = computed(() =>
                 <span
                   v-if="item.oversize"
                   class="sd-badge is-error"
-                >oversize</span>
+                >Oversize</span>
                 <span
                   v-if="item.warningCount > 0"
                   class="sd-badge is-warn"
@@ -294,7 +294,7 @@ const preConsentCount = computed(() =>
                 Newest first
               </option>
             </select>
-            <div class="sd-scope-seg">
+            <div class="sd-seg sd-scope-seg">
               <button
                 type="button"
                 class="sd-seg-btn"
@@ -406,7 +406,7 @@ const preConsentCount = computed(() =>
                 <button
                   v-if="isLongLogMessage(entry.message)"
                   type="button"
-                  class="sd-log-expand"
+                  class="sd-tel-icon-btn sd-log-expand"
                   :aria-label="isExpanded(`${batch.sessionId}:${batch.seq}:${idx}`) ? 'Collapse log message' : 'Expand log message'"
                   @click="toggleExpanded(`${batch.sessionId}:${batch.seq}:${idx}`)"
                 >
@@ -430,7 +430,7 @@ const preConsentCount = computed(() =>
                 >{{ isCollapsed(`${batch.sessionId}:${batch.seq}:${idx}`, entry.message) ? logPreview(entry.message) : entry.message }}</span>
                 <button
                   type="button"
-                  class="sd-log-copy"
+                  class="sd-tel-icon-btn sd-log-copy"
                   title="Copy this log entry for my agent"
                   aria-label="Copy this log entry for my agent"
                   @click="copyEntryForAgent(batch, entry, idx)"
@@ -518,7 +518,7 @@ const preConsentCount = computed(() =>
 }
 
 .sd-log-select {
-  height: 1.6rem;
+  height: var(--sd-control-h);
   padding: 0 0.4rem;
   font-size: var(--sd-font-xs);
   border: 1px solid var(--sd-line);
@@ -532,7 +532,7 @@ const preConsentCount = computed(() =>
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-  height: 1.6rem;
+  height: var(--sd-control-h);
   min-width: 8.75rem;
   padding: 0 0.55rem;
   font-size: var(--sd-font-xs);
@@ -555,54 +555,16 @@ const preConsentCount = computed(() =>
 }
 
 .sd-agent-btn.is-sm {
-  height: 1.35rem;
+  height: 22px;
   min-width: 7rem;
   padding: 0 0.45rem;
   font-size: 10.5px;
-}
-
-.sd-log-expand,
-.sd-log-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.1rem;
-  border-radius: 3px;
-  color: var(--sd-text-muted);
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.sd-log-expand:hover,
-.sd-log-copy:hover {
-  background: var(--sd-hover);
-  color: var(--sd-text);
 }
 
 .sd-log-text.is-collapsed {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.sd-scope-seg {
-  display: inline-flex;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  overflow: hidden;
-}
-
-.sd-seg-btn {
-  padding: 0.15rem 0.55rem;
-  font-size: var(--sd-font-xs);
-  background: var(--sd-bg);
-  color: var(--sd-text-muted);
-  cursor: pointer;
-}
-
-.sd-seg-btn.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
 }
 
 .sd-err-list {
@@ -660,7 +622,7 @@ const preConsentCount = computed(() =>
 .sd-badge {
   font-size: 10px;
   padding: 0.05rem 0.4rem;
-  border-radius: 999px;
+  border-radius: 4px;
   font-weight: 500;
 }
 

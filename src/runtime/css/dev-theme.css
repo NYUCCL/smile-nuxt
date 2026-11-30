@@ -182,11 +182,13 @@
   --sd-done-bg: color-mix(in oklab, var(--sd-p-done) 15%, var(--sd-p-bg));
   --sd-warn: var(--sd-p-yellow);
   --sd-warn-bg: color-mix(in oklab, var(--sd-p-yellow) 15%, var(--sd-p-bg));
+  --sd-warn-line: color-mix(in oklab, var(--sd-p-yellow) 35%, var(--sd-p-bg));
   --sd-error: var(--sd-p-red);
   --sd-error-bg: color-mix(in oklab, var(--sd-p-red) 12%, var(--sd-p-bg));
   --sd-error-line: color-mix(in oklab, var(--sd-p-red) 35%, var(--sd-p-bg));
   --sd-info: var(--sd-p-blue);
   --sd-info-bg: color-mix(in oklab, var(--sd-p-blue) 15%, var(--sd-p-bg));
+  --sd-info-line: color-mix(in oklab, var(--sd-p-blue) 35%, var(--sd-p-bg));
 
   /* Data viewers (step data, config, database browser) */
   --sd-key: var(--sd-p-blue);
@@ -496,6 +498,49 @@
 .sd-tel-clear[aria-pressed='true'] {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
+}
+
+/* Segmented control: flat, shadowless 24px bar with internal 1px dividers */
+.sd-seg {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--sd-control-h);
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  background: var(--sd-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.sd-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  height: 100%;
+  padding: 0 0.5rem;
+  font-size: var(--sd-font-xs);
+  color: var(--sd-text-muted);
+  background: transparent;
+  border-right: 1px solid var(--sd-line);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sd-seg-btn:last-child {
+  border-right: none;
+}
+.sd-seg-btn:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+.sd-seg-btn.active,
+.sd-seg-btn[aria-pressed='true'] {
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+  font-weight: 600;
+}
+.sd-seg-btn.is-icon {
+  width: 24px;
+  padding: 0;
 }
 .sd-tel-scroll {
   width: 100%;

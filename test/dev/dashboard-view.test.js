@@ -110,6 +110,14 @@ const STATS = {
     tracked: 2,
     flagged: 1,
     flags: [{ label: 'Untrusted events', value: 1 }, { label: 'Center-clicking', value: 1 }],
+    distributions: {
+      pointerMoves: [{ label: '0', value: 1 }, { label: '150–299', value: 1 }],
+      clicks: [{ label: '10–19', value: 2 }],
+      centerClickPct: [{ label: '0%', value: 1 }, { label: '100%', value: 1 }],
+      keystrokes: [{ label: '30–59', value: 2 }],
+      blurs: [{ label: '0', value: 1 }, { label: '2', value: 1 }],
+      hiddenTime: [{ label: '0s', value: 2 }],
+    },
   },
   problems: [
     { id: 'rec-2', oversize: true, lastError: 'Record over size limit', warningCount: 1, updatedAt: '2026-02-03T10:05:00Z' },
@@ -214,7 +222,7 @@ async function showTab(wrapper, mode) {
 }
 
 async function groupBy(wrapper, view) {
-  wrapper.findComponent(moduleComponents.ToggleGroup).vm.$emit('update:modelValue', view)
+  await wrapper.find(`.view-mode-seg button[data-view-mode="${view}"]`).trigger('click')
   await flushPromises()
 }
 
@@ -381,6 +389,8 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.findAll('.group-label').map(g => g.text())).toEqual(['adam', 'zoe'])
       await groupBy(wrapper, 'repo')
       expect(wrapper.findAll('.group-label').map(g => g.text())).toEqual(['alpha', 'beta'])
+      await groupBy(wrapper, 'updated')
+      expect(wrapper.findAll('.group-label')).toHaveLength(0)
     })
 
     it('filters projects by search term and reports no matches', async () => {
@@ -415,6 +425,11 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.text()).toContain('Device & Environment')
       expect(wrapper.text()).toContain('Interaction Signals & Human Detection')
       expect(wrapper.text()).toContain('2 tracked participants')
+      expect(wrapper.text()).toContain('Pointer Moves / Participant')
+      expect(wrapper.text()).toContain('Clicks / Participant')
+      expect(wrapper.text()).toContain('Keystrokes / Participant')
+      expect(wrapper.text()).toContain('Center-Click Rate')
+      expect(wrapper.text()).not.toContain('Why these flags matter')
       expect(wrapper.text()).toContain('Route Durations')
 
       // GeoMapChart dot hover, leave, and zoom toggle
@@ -537,13 +552,20 @@ describe('SmileDevDashboardView', () => {
       expect(links()[0]).toBe('/api/projects/p-beta/export?filter=all&format=json&joinLinked=1')
       expect(links()[1]).toBe('/api/projects/p-beta/export?filter=completed&format=json&joinLinked=1')
 
-      // Switch to CSV and check Include private_data
-      await wrapper.findAll('.sd-seg-btn')[1].trigger('click')
-      const checks = wrapper.findAll('input[type="checkbox"]')
-      await checks[1].setValue(true)
+      // Switch to CSV, toggle deduplication off, check telemetry & private_data, then switch back to JSON
+      await wrapper.findAll('.sd-export .sd-seg-btn')[1].trigger('click')
+      const checks = wrapper.findAllComponents(moduleComponents.Checkbox)
+      checks[0].vm.$emit('update:modelValue', false)
+      checks[1].vm.$emit('update:modelValue', true)
+      checks[2].vm.$emit('update:modelValue', true)
+      await flushPromises()
       expect(wrapper.find('.sd-pii-warning').exists()).toBe(true)
       expect(links()[0]).toContain('format=csv')
+      expect(links()[0]).toContain('joinLinked=0')
+      expect(links()[0]).toContain('includeTelemetry=1')
       expect(links()[0]).toContain('includePrivate=1')
+      await wrapper.findAll('.sd-export .sd-seg-btn')[0].trigger('click')
+      expect(links()[0]).toContain('format=json')
     })
   })
 

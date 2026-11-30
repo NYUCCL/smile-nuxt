@@ -9,7 +9,7 @@
  * - Respects build-time VITE_CAPTURE_CONSOLE_LOGS and runtime overrides via
  *   api.setRuntimeConfig('captureConsoleLogs', true) in design.js.
  */
-import { defineNuxtPlugin } from '#imports'
+import { defineNuxtPlugin, useRouter } from '#imports'
 import { watch } from 'vue'
 import useSmileStore from '../stores/smilestore'
 import appconfig from '../core/config.js'
@@ -87,6 +87,7 @@ export default defineNuxtPlugin(() => {
   if (typeof window === 'undefined') return
 
   const store = useSmileStore()
+  const router = useRouter()
   const sessionKey = `${appconfig.localStorageKey}_console_session`
   const queueKey = `${appconfig.localStorageKey}_console_queue`
 
@@ -180,7 +181,7 @@ export default defineNuxtPlugin(() => {
 
     const onHidden = () => {
       // Skip flushing if resetLocalState() just cleared our session key before reloading
-      if (!hasSessionId(sessionKey)) return
+      if (!hasSessionId(sessionKey) || store.browserEphemeral?.resetting) return
       channel?.hidden()
     }
     const onVisibilityChange = () => {
@@ -199,16 +200,29 @@ export default defineNuxtPlugin(() => {
     }
   }
 
-  function stopCapture() {
+  function isDevNonExperimentView() {
+    const rawPath = router?.currentRoute?.value?.path || window.location.pathname || '/'
+    const mainView = store.dev?.mainView
+    return rawPath.startsWith('/dev')
+      && Boolean(mainView)
+      && mainView !== 'devmode'
+      && mainView !== 'presentation'
+  }
+
+  function stopCapture(drainBeforeStop = false) {
     removeListeners?.()
     removeListeners = null
     if (devFlushTimer) clearTimeout(devFlushTimer)
     devFlushTimer = null
     pendingDevEntries = []
+    const oldChannel = channel
+    channel = null
+    if (oldChannel) {
+      if (drainBeforeStop) oldChannel.finish()
+      else oldChannel.stop()
+    }
     capture?.detach()
     capture = null
-    channel?.stop()
-    channel = null
     const tel = getTelemetry()
     if (tel) tel.consoleActive = false
   }
@@ -222,10 +236,15 @@ export default defineNuxtPlugin(() => {
   )
 
   watch(
-    () => Boolean(store.config?.captureConsoleLogs),
-    (enabled) => {
-      if (enabled && !store.browserEphemeral?.otherTab) startCapture()
-      else if (!enabled) stopCapture()
+    () => [
+      Boolean(store.config?.captureConsoleLogs),
+      Boolean(store.browserEphemeral?.otherTab),
+      store.dev?.mainView,
+      router?.currentRoute?.value?.path,
+    ],
+    ([enabled, otherTab]) => {
+      if (enabled && !otherTab && !isDevNonExperimentView()) startCapture()
+      else stopCapture(Boolean(enabled) && !otherTab)
     },
     { immediate: true },
   )
@@ -239,8 +258,8 @@ export default defineNuxtPlugin(() => {
       currentParticipantId = id
       if (prevId && prevId !== id && capture) {
         channel?.clear()
-        stopCapture()
-        if (store.config?.captureConsoleLogs && !store.browserEphemeral?.otherTab) {
+        stopCapture(false)
+        if (store.config?.captureConsoleLogs && !store.browserEphemeral?.otherTab && !isDevNonExperimentView()) {
           startCapture(true)
         }
         return
@@ -248,13 +267,5 @@ export default defineNuxtPlugin(() => {
       if (id && channel) channel.flush()
     },
     { immediate: true },
-  )
-
-  // Stop telemetry when another tab takes over
-  watch(
-    () => store.browserEphemeral?.otherTab,
-    (other) => {
-      if (other) stopCapture()
-    },
   )
 })

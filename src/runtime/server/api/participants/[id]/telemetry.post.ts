@@ -6,9 +6,12 @@ import { readBodyText, throwRefusal } from '../../../utils/read-body'
 import { isJsonObject, parseJsonObject } from '../../../utils/participant-save'
 import {
   MAX_CONSOLE_LOG_BODY_BYTES,
+  MAX_TELEMETRY_BODY_BYTES,
   parseConsoleLogBatch,
+  parseDomReplayChunk,
   parseInteractionChunk,
   storeConsoleLogBatch,
+  storeDomReplayChunk,
   storeInteractionChunk,
 } from '../../../utils/telemetry-save'
 import { NO_PARTICIPANT, REFUSED } from '../../../../shared/save-answers.js'
@@ -17,8 +20,9 @@ import { NO_PARTICIPANT, REFUSED } from '../../../../shared/save-answers.js'
  * POST /api/participants/:id/telemetry
  * Unified post-consent append endpoint (#39, #40). Gated by participant-auth
  * middleware. Accepts `consoleLogs` (including backfilling pre-consent rows
- * for the same sessionId) and/or `interactions` (binary v1 stream chunks with
- * server-verified aggregate counters).
+ * for the same sessionId), `interactions` (binary v1 stream chunks with
+ * server-verified aggregate counters), and/or `domReplay` (opt-in gzipped
+ * rrweb DOM event arrays).
  */
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -27,10 +31,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const raw = await readBodyText(event)
-  if (raw && Buffer.byteLength(raw, 'utf8') > MAX_CONSOLE_LOG_BODY_BYTES) {
+  if (raw && Buffer.byteLength(raw, 'utf8') > MAX_TELEMETRY_BODY_BYTES) {
     throw createError({
       statusCode: 413,
-      statusMessage: `Telemetry payload exceeds ${MAX_CONSOLE_LOG_BODY_BYTES} bytes`,
+      statusMessage: `Telemetry payload exceeds ${MAX_TELEMETRY_BODY_BYTES} bytes`,
       data: { smile: REFUSED },
     })
   }
@@ -53,11 +57,22 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { consoleLogs: consoleLogsPayload, interactions: interactionsPayload } = parsed.body
-  if (consoleLogsPayload === undefined && interactionsPayload === undefined) {
+  const {
+    consoleLogs: consoleLogsPayload,
+    interactions: interactionsPayload,
+    domReplay: domReplayPayload,
+  } = parsed.body
+  if (consoleLogsPayload === undefined && interactionsPayload === undefined && domReplayPayload === undefined) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Telemetry payload has no recognised sections',
+      data: { smile: REFUSED },
+    })
+  }
+  if (domReplayPayload === undefined && raw && Buffer.byteLength(raw, 'utf8') > MAX_CONSOLE_LOG_BODY_BYTES) {
+    throw createError({
+      statusCode: 413,
+      statusMessage: `Telemetry payload exceeds ${MAX_CONSOLE_LOG_BODY_BYTES} bytes`,
       data: { smile: REFUSED },
     })
   }
@@ -113,6 +128,37 @@ export default defineEventHandler(async (event) => {
       })
     }
     response.interactions = {
+      route: chunkResult.chunk.route,
+      visit: chunkResult.chunk.visit,
+      seq: chunkResult.chunk.seq,
+      eventCount: chunkResult.chunk.eventCount,
+      duplicate: stored.duplicate,
+    }
+  }
+
+  if (domReplayPayload !== undefined) {
+    if (!isJsonObject(domReplayPayload)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: '"domReplay" must be a JSON object',
+        data: { smile: REFUSED },
+      })
+    }
+    const chunkResult = parseDomReplayChunk(domReplayPayload)
+    if (!chunkResult.ok) throwRefusal(chunkResult)
+
+    const stored = await storeDomReplayChunk(db, {
+      participantId: participant.id,
+      chunk: chunkResult.chunk,
+    })
+    if (!stored.ok) {
+      throw createError({
+        statusCode: stored.status,
+        statusMessage: stored.message,
+        data: { smile: REFUSED },
+      })
+    }
+    response.domReplay = {
       route: chunkResult.chunk.route,
       visit: chunkResult.chunk.visit,
       seq: chunkResult.chunk.seq,

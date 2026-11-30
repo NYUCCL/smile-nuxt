@@ -77,6 +77,7 @@ export function createAppendChannel(deps) {
   let recentSends = []
   let failures = 0
   let inFlight = false
+  let finishing = false
   let stopped = false
   /** @type {ReturnType<typeof setTimeout>|null} */
   let retryTimer = null
@@ -143,7 +144,7 @@ export function createAppendChannel(deps) {
 
   /** @param {unknown} payload */
   const enqueue = (payload) => {
-    if (stopped || payload === null || payload === undefined) return false
+    if (stopped || finishing || payload === null || payload === undefined) return false
     const chunk = { seq: nextSeq, payload }
     nextSeq += 1
     queue.push(chunk)
@@ -212,11 +213,11 @@ export function createAppendChannel(deps) {
       if (queue[0]?.seq === head.seq) queue.shift()
       persist()
       if (queue.length > 0) pump()
+      else if (finishing) stop()
       return
     }
     if (kind === 'gone') {
-      stopped = true
-      clearRetry()
+      stop()
       return
     }
     if (kind === 'stop' || kind === 'conflict') {
@@ -225,6 +226,7 @@ export function createAppendChannel(deps) {
       if (queue[0]?.seq === head.seq) queue.shift()
       persist()
       if (queue.length > 0) pump()
+      else if (finishing) stop()
       return
     }
 
@@ -234,10 +236,18 @@ export function createAppendChannel(deps) {
     scheduleRetry(wait)
   }
 
+  function stop() {
+    stopped = true
+    finishing = false
+    clearRetry()
+    if (intervalTimer) clearInterval(intervalTimer)
+    intervalTimer = null
+  }
+
   return {
     /** Starts the periodic flush timer. */
     start() {
-      if (stopped || intervalTimer) return
+      if (stopped || finishing || intervalTimer) return
       intervalTimer = setInterval(() => {
         if (collect() || queue.length > 0) pump()
       }, o.flushInterval)
@@ -256,6 +266,24 @@ export function createAppendChannel(deps) {
     async flush() {
       collect()
       await pump()
+    },
+
+    /**
+     * Stops periodic collection, drains any remaining buffered data once,
+     * lets all queued and in-flight chunks finish sending in FIFO order, and
+     * then stops permanently. Never drops in-flight or queued chunks.
+     */
+    finish() {
+      if (stopped || finishing) return
+      if (intervalTimer) clearInterval(intervalTimer)
+      intervalTimer = null
+      collect()
+      finishing = true
+      if (queue.length === 0 && !inFlight) {
+        stop()
+        return
+      }
+      if (!inFlight && !retryTimer) pump()
     },
 
     /** Page is hidden or closing: drain and send head chunk with keepalive if it fits. */
@@ -294,12 +322,7 @@ export function createAppendChannel(deps) {
     },
 
     /** Stops permanently (reset, tab takeover, or cap reached). */
-    stop() {
-      stopped = true
-      clearRetry()
-      if (intervalTimer) clearInterval(intervalTimer)
-      intervalTimer = null
-    },
+    stop,
 
     /** Clears persisted queue (e.g. on participant reset). */
     clear() {

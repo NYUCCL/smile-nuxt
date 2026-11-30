@@ -27,6 +27,10 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  extraCharts: {
+    type: Array,
+    default: () => [],
+  },
 })
 
 const COUNTRY_TO_CONTINENT = {
@@ -185,65 +189,74 @@ const projected = computed(() =>
       </div>
     </div>
 
-    <div class="sd-geo-map-frame">
-      <svg
-        :viewBox="viewBox.viewBox"
-        class="sd-geomap-svg"
-        preserveAspectRatio="xMidYMid meet"
-        role="img"
-        aria-label="Geographic Distribution"
-        @mouseleave="hoveredPoint = null"
-      >
-        <image
-          href="https://upload.wikimedia.org/wikipedia/commons/8/83/Equirectangular_projection_SW.jpg"
-          x="0"
-          y="0"
-          :width="FULL_MAP_W"
-          :height="FULL_MAP_H"
-          class="sd-geo-bg-img"
-          preserveAspectRatio="none"
-        />
-        <g>
-          <circle
-            v-for="item in projected"
-            :key="item.idx"
-            :cx="item.x"
-            :cy="item.y"
-            :r="item.r"
-            :stroke-width="item.strokeWidth"
-            class="sd-geomap-dot"
-            :class="{ 'is-hovered': hoveredPoint === item.pt }"
-            @mouseenter="hoveredPoint = item.pt"
-          >
-            <title>{{ item.pt.label }}: {{ item.pt.count }}</title>
-          </circle>
-        </g>
-      </svg>
-    </div>
+    <div class="sd-geo-main">
+      <div class="sd-geo-map-frame">
+        <svg
+          :viewBox="viewBox.viewBox"
+          class="sd-geomap-svg"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="Geographic Distribution"
+          @mouseleave="hoveredPoint = null"
+        >
+          <image
+            href="https://upload.wikimedia.org/wikipedia/commons/8/83/Equirectangular_projection_SW.jpg"
+            x="0"
+            y="0"
+            :width="FULL_MAP_W"
+            :height="FULL_MAP_H"
+            class="sd-geo-bg-img"
+            preserveAspectRatio="none"
+          />
+          <g>
+            <circle
+              v-for="item in projected"
+              :key="item.idx"
+              :cx="item.x"
+              :cy="item.y"
+              :r="item.r"
+              :stroke-width="item.strokeWidth"
+              class="sd-geomap-dot"
+              :class="{ 'is-hovered': hoveredPoint === item.pt }"
+              @mouseenter="hoveredPoint = item.pt"
+            >
+              <title>{{ item.pt.label }}: {{ item.pt.count }}</title>
+            </circle>
+          </g>
+        </svg>
+      </div>
 
-    <!-- Hemisphere, Continent, and Country bars (matching intake GeoLocationMap) -->
-    <div
-      v-if="hemisphereData.length || continentData.length || countryData.length"
-      class="sd-geo-bars-row"
-    >
-      <MiniBarChart
-        v-if="hemisphereData.length"
-        :data="hemisphereData"
-        title="Hemisphere"
-        orientation="horizontal"
-      />
-      <MiniBarChart
-        v-if="continentData.length"
-        :data="continentData"
-        title="Continent"
-        orientation="horizontal"
-      />
-      <MiniBarChart
-        v-if="countryData.length"
-        :data="countryData"
-        :title="source === 'ip' ? 'Country (IP)' : 'Country'"
-        orientation="horizontal"
-      />
+      <!-- Hemisphere, Continent, Country, and location breakdown bars -->
+      <div
+        v-if="hemisphereData.length || continentData.length || countryData.length || extraCharts.length"
+        class="sd-geo-bars-col"
+      >
+        <MiniBarChart
+          v-if="hemisphereData.length"
+          :data="hemisphereData"
+          title="Hemisphere"
+          orientation="horizontal"
+        />
+        <MiniBarChart
+          v-if="continentData.length"
+          :data="continentData"
+          title="Continent"
+          orientation="horizontal"
+        />
+        <MiniBarChart
+          v-if="countryData.length"
+          :data="countryData"
+          :title="source === 'ip' ? 'Country (IP)' : 'Country'"
+          orientation="horizontal"
+        />
+        <MiniBarChart
+          v-for="c in extraCharts"
+          :key="c.title"
+          :data="c.data"
+          :title="c.title"
+          orientation="horizontal"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -274,9 +287,9 @@ const projected = computed(() =>
 }
 
 .sd-geo-badge {
-  font-size: 9.5px;
-  padding: 0 0.35rem;
-  border-radius: 999px;
+  font-size: 10px;
+  padding: 0.05rem 0.38rem;
+  border-radius: 4px;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);
 }
@@ -293,11 +306,14 @@ const projected = computed(() =>
 }
 
 .sd-geo-zoom-btn {
-  padding: 0.1rem 0.45rem;
-  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  height: var(--sd-control-h);
+  padding: 0 0.5rem;
+  font-size: var(--sd-font-xs);
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
-  background: var(--sd-panel);
+  background: var(--sd-bg);
   color: var(--sd-text-muted);
   cursor: pointer;
 }
@@ -307,12 +323,22 @@ const projected = computed(() =>
   color: var(--sd-text);
 }
 
+.sd-geo-main {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.6rem;
+  align-items: stretch;
+  width: 100%;
+}
+
 .sd-geo-map-frame {
   padding: 0.5rem;
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
   background: var(--sd-panel);
-  max-width: 720px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .sd-geomap-svg {
@@ -339,10 +365,11 @@ const projected = computed(() =>
   fill-opacity: 1;
 }
 
-.sd-geo-bars-row {
+.sd-geo-bars-col {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 232px);
-  gap: 0.5rem;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.6rem;
+  align-content: start;
+  min-width: 0;
 }
 </style>

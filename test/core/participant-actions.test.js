@@ -73,10 +73,11 @@ describe('resetLocalState', () => {
 
   it('stops snapshots, removes the local copies and expires every cookie the store keeps', () => {
     setLocation('/consent')
-    const store = mockStore()
+    const store = mockStore({ browserEphemeral: {} })
 
     resetLocalState(store, '/')
 
+    expect(store.browserEphemeral.resetting).toBe(true)
     expect(store.stopSnapshots).toHaveBeenCalled()
     expect(window.localStorage.removeItem).toHaveBeenCalledWith('smilestore-test')
     expect(window.localStorage.removeItem).toHaveBeenCalledWith(legacyDataKey('smilestore-test'))

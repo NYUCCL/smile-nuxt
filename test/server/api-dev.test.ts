@@ -704,21 +704,58 @@ describe('the project routes (scoped to this owner and repo)', () => {
       },
     ])
     await server.db.insert(schema.privateData).values({
-      id: 'priv-new', participantId: 'new-row', data: { recruitmentInfo: { pid: 'SECRET' } },
+      id: 'priv-new', participantId: 'new-row', data: { recruitmentInfo: { pid: 'SECRET' }, browserFingerprint: { webdriver: true } },
       createdAt: at(5600), updatedAt: at(6000),
     })
+    await server.db.insert(schema.interactionChunks).values({
+      participantId: 'new-row', route: 'stroop', visit: 0, seq: 0,
+      stream: Buffer.from([1, 0]), eventCount: 15, moveCount: 8, clickCount: 5,
+      centerClickCount: 3, keyCount: 4, pasteCount: 1, copyCount: 0,
+      untrustedCount: 0, blurCount: 1, hiddenMs: 1200,
+      tStart: 1000, tEnd: 2000, createdAt: at(5700),
+    })
+    await server.db.insert(schema.domReplayChunks).values({
+      participantId: 'new-row', route: 'stroop', visit: 0, seq: 0,
+      stream: Buffer.from('[]'), eventCount: 2,
+      tStart: 1000, tEnd: 2000, createdAt: at(5700),
+    })
 
-    // Default JSON export: joins linked rows, excludes private_data
+    // Default JSON export: joins linked rows, excludes private_data and telemetry
     const def = await browser.get(`/api/projects/${enc(pid)}/export`)
     expect(def.status).toBe(200)
     expect(def.headers.get('content-disposition')).toContain('stroop-main-live-all.json')
     expect((def.body as { id: string }[]).map(r => r.id).sort()).toEqual(['incomplete', 'new-row'])
     expect(def.text).not.toContain('SECRET')
+    expect((def.body as Array<Record<string, unknown>>)[0]?.telemetry).toBeUndefined()
 
     // Completed only + includePrivate=1
     const priv = await browser.get(`/api/projects/${enc(pid)}/export?filter=completed&includePrivate=1`)
     expect(priv.body).toHaveLength(1)
     expect(priv.body[0]).toMatchObject({ id: 'new-row', private: { recruitmentInfo: { pid: 'SECRET' } } })
+
+    // includeTelemetry=1 attaches interaction summary & flags without exposing private_data
+    const telJson = await browser.get(`/api/projects/${enc(pid)}/export?filter=completed&includeTelemetry=1`)
+    expect(telJson.status).toBe(200)
+    expect(telJson.text).not.toContain('SECRET')
+    expect(telJson.body[0].telemetry).toMatchObject({
+      tracked: true,
+      eventCount: 15,
+      moveCount: 8,
+      clickCount: 5,
+      centerClickCount: 3,
+      centerClickPct: 60,
+      pasteCount: 1,
+      webdriver: true,
+      hasDomReplay: true,
+    })
+    expect(telJson.body[0].telemetry.flags).toEqual(expect.arrayContaining(['webdriver', 'center_clicks', 'heavy_paste']))
+
+    const telCsv = await browser.get(`/api/projects/${enc(pid)}/export?filter=completed&format=csv&includeTelemetry=1&includePrivate=1`)
+    expect(telCsv.status).toBe(200)
+    expect(telCsv.text).toContain('telemetry_tracked,telemetry_events')
+    expect(telCsv.text).toContain('telemetry_flags,private')
+    expect(telCsv.text).toContain('center_clicks')
+    expect(telCsv.text).toContain('SECRET')
 
     // joinLinked=0 keeps superseded row
     const unjoined = await browser.get(`/api/projects/${enc(pid)}/export?joinLinked=0`)

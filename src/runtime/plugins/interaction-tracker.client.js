@@ -17,6 +17,7 @@ import appconfig from '../core/config.js'
 import { createAppendChannel } from '../core/sync/append.js'
 import { gzipBytes, gzipText } from '../core/sync/compress.js'
 import { EVENT_TYPE, bytesToBase64, isCenterClick } from '../core/telemetry/codec.js'
+import { createDomRecorder, resolveDomRecordConfig } from '../core/telemetry/dom-recorder.js'
 import { createInteractionTracker } from '../core/telemetry/interaction-tracker.js'
 
 const SEND_TIMEOUT = 15_000
@@ -58,20 +59,79 @@ export default defineNuxtPlugin((nuxtApp) => {
   const store = useSmileStore()
   const router = useRouter()
   const queueKey = `${appconfig.localStorageKey}_interaction_queue`
+  const visitsKey = `${appconfig.localStorageKey}_interaction_visits`
 
   let tracker = null
   let channel = null
+  let domRecorder = null
+  let domChannel = null
+  let domStartTimer = null
+  let domStartToken = 0
+  let rrwebPromise = null
   let removeListeners = null
   let activeRoute = 'unknown'
   let activeVisit = 0
+  let domRoute = 'unknown'
+  let domVisit = 0
   let currentParticipantId = store.cookieState.participantId ?? null
   let pendingEvents = []
   let uiFlushTimer = null
-  let layoutTimer = null
 
-  /** Per-(route, visit) sequence counters so chunk seq restarts cleanly per visit. */
+  /** Per-(route, visit) sequence counters; visitCounts persists across reloads per participant. */
   const visitCounts = new Map()
   const visitSeqs = new Map()
+  const domVisitSeqs = new Map()
+
+  function loadPersistedVisits(pid) {
+    visitCounts.clear()
+    if (!pid) return
+    const st = browserStorage()
+    if (!st) return
+    try {
+      const raw = st.getItem(visitsKey)
+      if (!raw) return
+      const parsed = JSON.parse(raw)
+      if (parsed?.participantId === pid && parsed.counts && typeof parsed.counts === 'object') {
+        for (const [route, count] of Object.entries(parsed.counts)) {
+          if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) {
+            visitCounts.set(route, count)
+          }
+        }
+      }
+    }
+    catch {
+      // Ignore corrupt persisted visits
+    }
+  }
+
+  function persistVisits() {
+    if (!currentParticipantId) return
+    const st = browserStorage()
+    if (!st) return
+    try {
+      st.setItem(visitsKey, JSON.stringify({
+        participantId: currentParticipantId,
+        counts: Object.fromEntries(visitCounts.entries()),
+      }))
+    }
+    catch {
+      // Storage blocked or quota exceeded
+    }
+  }
+
+  function clearPersistedVisits() {
+    visitCounts.clear()
+    const st = browserStorage()
+    if (!st) return
+    try {
+      st.removeItem(visitsKey)
+    }
+    catch {
+      // Storage blocked
+    }
+  }
+
+  loadPersistedVisits(currentParticipantId)
 
   const MAX_RECENT_EVENTS = 100
   const getTelemetry = () => store.browserEphemeral.telemetry
@@ -158,13 +218,22 @@ export default defineNuxtPlugin((nuxtApp) => {
     const view = timeline ? timeline.getViewForPath(stripped) : null
     const name = view?.name || store.cookieState.lastRoute || 'unknown'
     const disabled = isDevNonExperimentView || view?.meta?.captureInteractions === false
-    return { name, disabled }
+    const domConfig = isDevNonExperimentView
+      ? null
+      : resolveDomRecordConfig(store.config.recordDOM, view?.meta?.recordDOM)
+    return { name, disabled, domConfig, isDevNonExperimentView }
   }
 
   function nextVisitFor(routeName) {
-    const count = visitCounts.get(routeName) ?? 0
-    visitCounts.set(routeName, count + 1)
-    return count
+    const stored = visitCounts.get(routeName) ?? 0
+    // Fallback floor from routeOrder in case localStorage was cleared across a reload
+    const priorInOrder = Array.isArray(store.data?.routeOrder)
+      ? Math.max(0, store.data.routeOrder.filter(r => r?.route === routeName).length - 1)
+      : 0
+    const visit = Math.max(stored, priorInOrder)
+    visitCounts.set(routeName, visit + 1)
+    persistVisits()
+    return visit
   }
 
   function nextSeqFor(routeName, visit) {
@@ -172,6 +241,178 @@ export default defineNuxtPlugin((nuxtApp) => {
     const seq = visitSeqs.get(key) ?? 0
     visitSeqs.set(key, seq + 1)
     return seq
+  }
+
+  function nextDomSeqFor(routeName, visit) {
+    const key = `${routeName}#${visit}`
+    const seq = domVisitSeqs.get(key) ?? 0
+    domVisitSeqs.set(key, seq + 1)
+    return seq
+  }
+
+  function drainDomChunk() {
+    if (!domRecorder) return null
+    const drained = domRecorder.drain()
+    if (!drained) return null
+    const route = domRoute
+    const visit = domVisit
+    const seq = nextDomSeqFor(route, visit)
+    return {
+      participantId: currentParticipantId,
+      route,
+      visit,
+      seq,
+      stream: bytesToBase64(drained.bytes),
+      encoding: 'raw',
+    }
+  }
+
+  function ensureWindowListeners() {
+    if (removeListeners) return
+    const onHidden = () => {
+      if (!currentParticipantId || store.browserEphemeral?.resetting) return
+      channel?.hidden()
+      domChannel?.hidden()
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') onHidden()
+    }
+    const onOnline = () => {
+      channel?.online()
+      domChannel?.online()
+    }
+    window.addEventListener('pagehide', onHidden)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('online', onOnline)
+    removeListeners = () => {
+      window.removeEventListener('pagehide', onHidden)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('online', onOnline)
+    }
+  }
+
+  function cleanupWindowListenersIfIdle() {
+    if (!tracker && !domRecorder && removeListeners) {
+      removeListeners()
+      removeListeners = null
+    }
+  }
+
+  async function maybeGzipBase64(streamB64, encoding, keepalive) {
+    if (keepalive || encoding !== 'raw') return { stream: streamB64, encoding }
+    const rawStr = atob(streamB64)
+    const rawBytes = new Uint8Array(rawStr.length)
+    for (let i = 0; i < rawStr.length; i += 1) rawBytes[i] = rawStr.charCodeAt(i)
+    const gz = await gzipBytes(rawBytes)
+    if (gz) return { stream: bytesToBase64(gz), encoding: 'gzip' }
+    return { stream: streamB64, encoding }
+  }
+
+  function stopDomRecording(clearQueue = false) {
+    domStartToken += 1
+    if (domStartTimer) {
+      clearTimeout(domStartTimer)
+      domStartTimer = null
+    }
+    const oldChannel = domChannel
+    domChannel = null
+    if (oldChannel) {
+      if (!clearQueue && domRecorder && currentParticipantId) {
+        oldChannel.finish()
+      }
+      else {
+        if (clearQueue) oldChannel.clear()
+        oldChannel.stop()
+      }
+    }
+    if (domRecorder) {
+      domRecorder.stop()
+      domRecorder = null
+    }
+    cleanupWindowListenersIfIdle()
+  }
+
+  function startDomRecording(routeName, visitNum, domConfig) {
+    stopDomRecording(false)
+    const token = ++domStartToken
+    domRoute = routeName
+    domVisit = visitNum
+
+    // Wait briefly so the new route component finishes mounting before rrweb snapshots the DOM
+    domStartTimer = setTimeout(async () => {
+      domStartTimer = null
+      if (token !== domStartToken || !currentParticipantId) return
+      rrwebPromise ||= import('rrweb').catch((err) => {
+        rrwebPromise = null
+        console.warn('[SMILE DOM replay] Could not load rrweb:', err)
+        return null
+      })
+      const rrweb = await rrwebPromise
+      if (token !== domStartToken || !currentParticipantId || typeof rrweb?.record !== 'function') return
+
+      const flushInterval = Number(store.config.consoleLogFlushInterval) || 5000
+      domRecorder = createDomRecorder({
+        recordFn: rrweb.record,
+        config: domConfig,
+        onThreshold: () => {
+          setTimeout(() => domChannel?.flush(), 0)
+        },
+      })
+
+      // Keep DOM replay chunks in memory (storage: null) so large uncompressed
+      // initial snapshots are never dropped by localStorage byte caps before
+      // send() gzips them, and never compete with participant data quota.
+      domChannel = createAppendChannel({
+        drain: drainDomChunk,
+        storage: null,
+        isOnline: () => navigator.onLine !== false,
+        options: { flushInterval, maxQueue: 20 },
+        send: async (chunk, { keepalive }) => {
+          const pid = currentParticipantId
+          if (!pid) return { status: 400, marker: 'refused' }
+          const p = chunk.payload
+          if (p.participantId && p.participantId !== pid) {
+            return { status: 200 }
+          }
+          const compressed = await maybeGzipBase64(p.stream, p.encoding, keepalive)
+          const res = await postTelemetry(
+            `/api/participants/${encodeURIComponent(pid)}/telemetry`,
+            {
+              domReplay: {
+                route: p.route,
+                visit: p.visit,
+                seq: p.seq,
+                stream: compressed.stream,
+                encoding: compressed.encoding,
+              },
+            },
+            keepalive,
+          )
+          if (res.status >= 400) {
+            console.warn(`[SMILE DOM replay] Upload failed (${res.status}): ${res.message || 'unknown error'}`)
+          }
+          return res
+        },
+      })
+      domChannel.start()
+      ensureWindowListeners()
+      // Promptly flush the initial full DOM snapshot once buffered
+      setTimeout(() => {
+        if (token === domStartToken) domChannel?.flush()
+      }, 400)
+    }, 120)
+  }
+
+  function syncDomRecording(canRecord, name, domConfig) {
+    if (canRecord && domConfig) {
+      const visitNum = tracker ? activeVisit : (domRoute === name ? domVisit : nextVisitFor(name))
+      if (!domRecorder || domRoute !== name || domVisit !== visitNum) {
+        startDomRecording(name, visitNum, domConfig)
+      }
+    }
+    else {
+      stopDomRecording(false)
+    }
   }
 
   function drainEncodedChunk() {
@@ -182,6 +423,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     const visit = activeVisit
     const seq = nextSeqFor(route, visit)
     return {
+      participantId: currentParticipantId,
       route,
       visit,
       seq,
@@ -189,14 +431,6 @@ export default defineNuxtPlugin((nuxtApp) => {
       encoding: 'raw',
       aggregates: drained.aggregates,
     }
-  }
-
-  function scheduleLayoutSnapshot() {
-    if (layoutTimer) clearTimeout(layoutTimer)
-    layoutTimer = setTimeout(() => {
-      layoutTimer = null
-      tracker?.captureLayout()
-    }, 150)
   }
 
   function startTracking() {
@@ -231,19 +465,11 @@ export default defineNuxtPlugin((nuxtApp) => {
         const pid = currentParticipantId
         if (!pid) return { status: 400, marker: 'refused' }
         const p = chunk.payload
-        let streamB64 = p.stream
-        let encoding = p.encoding
-        // Compress binary stream before wrapping in JSON when not using keepalive
-        if (!keepalive && encoding === 'raw') {
-          const rawStr = atob(streamB64)
-          const rawBytes = new Uint8Array(rawStr.length)
-          for (let i = 0; i < rawStr.length; i += 1) rawBytes[i] = rawStr.charCodeAt(i)
-          const gz = await gzipBytes(rawBytes)
-          if (gz) {
-            streamB64 = bytesToBase64(gz)
-            encoding = 'gzip'
-          }
+        // Never upload a stale persisted chunk from a previous participant
+        if (p.participantId && p.participantId !== pid) {
+          return { status: 200 }
         }
+        const compressed = await maybeGzipBase64(p.stream, p.encoding, keepalive)
         const res = await postTelemetry(
           `/api/participants/${encodeURIComponent(pid)}/telemetry`,
           {
@@ -251,8 +477,8 @@ export default defineNuxtPlugin((nuxtApp) => {
               route: p.route,
               visit: p.visit,
               seq: p.seq,
-              stream: streamB64,
-              encoding,
+              stream: compressed.stream,
+              encoding: compressed.encoding,
             },
           },
           keepalive,
@@ -266,53 +492,37 @@ export default defineNuxtPlugin((nuxtApp) => {
     })
 
     channel.start()
-    scheduleLayoutSnapshot()
-
-    const onHidden = () => {
-      if (!currentParticipantId) return
-      channel?.hidden()
-    }
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') onHidden()
-    }
-    const onOnline = () => channel?.online()
-
-    window.addEventListener('pagehide', onHidden)
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('online', onOnline)
-
-    removeListeners = () => {
-      window.removeEventListener('pagehide', onHidden)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('online', onOnline)
-    }
+    ensureWindowListeners()
   }
 
   function stopTracking(clearQueue = false) {
-    removeListeners?.()
-    removeListeners = null
     if (uiFlushTimer) clearTimeout(uiFlushTimer)
     uiFlushTimer = null
     pendingEvents = []
-    if (layoutTimer) clearTimeout(layoutTimer)
-    layoutTimer = null
     const oldChannel = channel
     channel = null
-    if (tracker) {
-      if (!clearQueue && oldChannel && currentParticipantId) {
-        oldChannel.flush().finally(() => oldChannel.stop())
+    if (oldChannel) {
+      if (!clearQueue && tracker && currentParticipantId) {
+        oldChannel.finish()
       }
-      else if (oldChannel) {
+      else {
         if (clearQueue) oldChannel.clear()
         oldChannel.stop()
       }
+    }
+    else if (clearQueue) {
+      try {
+        browserStorage()?.removeItem(queueKey)
+      }
+      catch {
+        // Storage blocked
+      }
+    }
+    if (tracker) {
       tracker.detach()
       tracker = null
     }
-    else if (oldChannel) {
-      if (clearQueue) oldChannel.clear()
-      oldChannel.stop()
-    }
+    cleanupWindowListenersIfIdle()
     const tel = getTelemetry()
     tel.interactionActive = false
     if (clearQueue) {
@@ -331,13 +541,16 @@ export default defineNuxtPlugin((nuxtApp) => {
     const consented = Boolean(store.cookieState.consented)
     const pid = store.cookieState.participantId
     const otherTab = Boolean(store.browserEphemeral.otherTab)
-    const { disabled } = resolveRouteContext()
-    if (enabled && consented && pid && !otherTab && !disabled) {
+    const { name, disabled, domConfig } = resolveRouteContext()
+    const canRecord = consented && Boolean(pid) && !otherTab
+
+    if (canRecord && enabled && !disabled) {
       startTracking()
     }
     else {
       stopTracking(false)
     }
+    syncDomRecording(canRecord, name, domConfig)
   }
 
   // Watch consent, participantId, config, otherTab, and dev sub-view
@@ -346,6 +559,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       Boolean(store.cookieState.consented),
       store.cookieState.participantId,
       store.config.captureInteractions !== false,
+      store.config.recordDOM,
       Boolean(store.browserEphemeral.otherTab),
       store.dev?.mainView,
     ],
@@ -353,9 +567,14 @@ export default defineNuxtPlugin((nuxtApp) => {
       const prevPid = prev[1]
       currentParticipantId = pid ?? null
       if (prevPid && prevPid !== pid) {
-        visitCounts.clear()
+        clearPersistedVisits()
         visitSeqs.clear()
+        domVisitSeqs.clear()
         stopTracking(true)
+        stopDomRecording(true)
+      }
+      else if (!prevPid && pid) {
+        loadPersistedVisits(pid)
       }
       syncActiveState()
     },
@@ -366,28 +585,32 @@ export default defineNuxtPlugin((nuxtApp) => {
   watch(
     () => [router.currentRoute.value.path, store.cookieState.lastRoute],
     () => {
-      const { name, disabled } = resolveRouteContext()
+      const { name, disabled, domConfig } = resolveRouteContext()
       if (disabled) {
         stopTracking(false)
-        return
       }
-      if (!tracker) {
+      else if (!tracker) {
         syncActiveState()
         return
       }
-      if (name !== activeRoute) {
+      else if (name !== activeRoute) {
         channel?.flush()
         activeRoute = name
         activeVisit = nextVisitFor(name)
         const tel = getTelemetry()
         tel.interactionRoute = activeRoute
         tel.interactionVisit = activeVisit
-        scheduleLayoutSnapshot()
       }
+
+      // Rotate or stop opt-in rrweb DOM recording for the new route
+      const canRecord = Boolean(store.cookieState.consented)
+        && Boolean(currentParticipantId)
+        && !store.browserEphemeral.otherTab
+      syncDomRecording(canRecord, name, domConfig)
     },
   )
 
-  // Record stepper step transitions & wireframe snapshot when active view's stepper moves
+  // Record stepper step transitions when active view's stepper moves
   watch(
     () => {
       const stepState = store.localState.viewSteppers[activeRoute]
@@ -398,7 +621,6 @@ export default defineNuxtPlugin((nuxtApp) => {
       const pathStr = Array.isArray(val) ? val.join('/') : String(val)
       const idx = store.localState.viewSteppers[activeRoute]?.data?.index ?? 0
       tracker.recordStep(pathStr, idx)
-      scheduleLayoutSnapshot()
     },
     { deep: true },
   )

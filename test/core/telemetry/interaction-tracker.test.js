@@ -186,6 +186,8 @@ describe('createInteractionTracker', () => {
     window.dispatchEvent(new Event('focus'))
     clock = 1150
     window.dispatchEvent(new Event('resize'))
+    clock = 1180
+    tracker.captureLayout()
     clock = 1200
     tracker.recordStep('trial/2', 2)
 

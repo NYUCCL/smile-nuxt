@@ -6,10 +6,16 @@ description: "How to get your data out of the database and analyze it in Python 
 
 ## Downloading data
 
-Open the **Data Dashboard** in dev mode (the database icon in `/dev/`) and select the
-**Export** tab to download a `smiledata`-compatible JSON file directly (for all, completed,
-or consented participants; `private_data` is excluded by default). You can also export
-directly from the database with `sqlite3` or the Turso CLI as described in
+Before running Python analysis, you can monitor live projects, run data-quality
+and human-detection checks, inspect telemetry and DOM session playback, and
+review errors in the built-in [Data Dashboard](/dashboard).
+
+To download your dataset, open the [Data Dashboard](/dashboard#export) in dev
+mode (the database icon in `/dev/`) and select the **Export** tab to download a
+`smiledata`-compatible JSON file or summary CSV (for all, completed, or
+consented participants; `private_data` is excluded by default and linked rows
+are deduplicated by default). You can also export directly from the database
+with `sqlite3` or the Turso CLI as described in
 [Downloading your data](/coding/datastorage#downloading-your-data).
 
 That gives you a JSON file in `analysis/data/`. It holds a list with one entry

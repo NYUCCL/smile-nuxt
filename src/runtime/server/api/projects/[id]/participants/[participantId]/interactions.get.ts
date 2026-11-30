@@ -86,6 +86,9 @@ export default defineEventHandler(async (event) => {
         route: domReplayChunks.route,
         visit: domReplayChunks.visit,
         n: sql<number>`count(*)`,
+        eventCount: sql<number>`coalesce(sum(${domReplayChunks.eventCount}), 0)`,
+        tStart: sql<number | null>`min(${domReplayChunks.tStart})`,
+        tEnd: sql<number | null>`max(${domReplayChunks.tEnd})`,
       })
       .from(domReplayChunks)
       .where(eq(domReplayChunks.participantId, participantId))
@@ -100,7 +103,7 @@ export default defineEventHandler(async (event) => {
       .get(),
   ])
 
-  const domReplaySet = new Set(domRows.filter(r => (Number(r.n) || 0) > 0).map(r => `${r.route}#${r.visit}`))
+  const domReplaySet = new Set(domRows.map(r => `${r.route}#${r.visit}`))
   const visitMap = new Map<string, VisitSummary>()
   const totals = {
     chunkCount: rows.length,
@@ -125,6 +128,7 @@ export default defineEventHandler(async (event) => {
     tEnd: number | null
     stream?: string
   }> = []
+  let corruptChunkCount = 0
 
   for (const row of rows) {
     totals.eventCount += row.eventCount
@@ -178,26 +182,58 @@ export default defineEventHandler(async (event) => {
     if (includeStreams) {
       if (filterRoute && row.route !== filterRoute) continue
       if (filterVisit !== null && row.visit !== filterVisit) continue
-      const buf = Buffer.isBuffer(row.stream) ? row.stream : Buffer.from(row.stream as Uint8Array)
-      const isGzip = buf.length >= 2 && buf[0] === 0x1F && buf[1] === 0x8B
-      const raw = isGzip ? gunzipSync(buf) : buf
-      chunks.push({
-        route: row.route,
-        visit: row.visit,
-        seq: row.seq,
-        eventCount: row.eventCount,
-        tStart: row.tStart,
-        tEnd: row.tEnd,
-        stream: raw.toString('base64'),
+      try {
+        const buf = Buffer.isBuffer(row.stream) ? row.stream : Buffer.from(row.stream as Uint8Array)
+        const isGzip = buf.length >= 2 && buf[0] === 0x1F && buf[1] === 0x8B
+        const raw = isGzip ? gunzipSync(buf) : buf
+        chunks.push({
+          route: row.route,
+          visit: row.visit,
+          seq: row.seq,
+          eventCount: row.eventCount,
+          tStart: row.tStart,
+          tEnd: row.tEnd,
+          stream: raw.toString('base64'),
+        })
+      }
+      catch {
+        corruptChunkCount += 1
+      }
+    }
+  }
+
+  // Include visits that only recorded DOM replay chunks (e.g. captureInteractions: false)
+  for (const d of domRows) {
+    const key = `${d.route}#${d.visit}`
+    if (!visitMap.has(key)) {
+      visitMap.set(key, {
+        route: d.route,
+        visit: d.visit,
+        chunkCount: 0,
+        eventCount: 0,
+        moveCount: 0,
+        clickCount: 0,
+        centerClickCount: 0,
+        keyCount: 0,
+        pasteCount: 0,
+        copyCount: 0,
+        untrustedCount: 0,
+        blurCount: 0,
+        hiddenMs: 0,
+        tStart: d.tStart,
+        tEnd: d.tEnd,
+        hasDomReplay: true,
       })
     }
   }
+
+  const visits = [...visitMap.values()].sort((a, b) => (a.tStart ?? 0) - (b.tStart ?? 0) || a.visit - b.visit)
 
   return {
     participantId,
     webdriver: Number(privRow?.webdriver) === 1,
     totals,
-    visits: [...visitMap.values()],
-    ...(includeStreams ? { chunks } : {}),
+    visits,
+    ...(includeStreams ? { chunks, corruptChunkCount } : {}),
   }
 })

@@ -2,12 +2,27 @@
  * @fileoverview Unit tests for the interaction-tracker client plugin
  * (plugins/interaction-tracker.client.js).
  */
+import { gunzipSync } from 'node:zlib'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { effectScope, nextTick, reactive } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useRouter } from '#imports'
 import useSmileStore from '../../../src/runtime/stores/smilestore'
 import interactionTrackerPlugin from '../../../src/runtime/plugins/interaction-tracker.client.js'
+
+const rrwebState = {
+  emit: null,
+  stopSpy: vi.fn(),
+  recordSpy: vi.fn(),
+}
+
+vi.mock('rrweb', () => ({
+  record: (opts) => {
+    rrwebState.recordSpy(opts)
+    rrwebState.emit = opts.emit
+    return rrwebState.stopSpy
+  },
+}))
 
 describe('interaction-tracker plugin', () => {
   let store
@@ -31,7 +46,11 @@ describe('interaction-tracker plugin', () => {
     localStorage.clear()
     store = useSmileStore()
     store.config.captureInteractions = true
+    store.config.recordDOM = false
     store.config.consoleLogFlushInterval = 1000
+    rrwebState.emit = null
+    rrwebState.stopSpy = vi.fn()
+    rrwebState.recordSpy = vi.fn()
     store.cookieState.consented = false
     store.cookieState.participantId = null
     store.cookieState.lastRoute = 'welcome'
@@ -245,5 +264,107 @@ describe('interaction-tracker plugin', () => {
     finally {
       if (origLocal) Object.defineProperty(window, 'localStorage', origLocal)
     }
+  })
+
+  it('lazy-loads rrweb on routes with meta.recordDOM, flushes domReplay chunks, and rotates/stops cleanly', async () => {
+    store.cookieState.consented = true
+    store.cookieState.participantId = 'part-dom'
+    viewMeta['/survey'] = { recordDOM: true }
+    viewMeta['/dom-only'] = { captureInteractions: false, recordDOM: { maskInputs: false } }
+    currentRoute.value = { path: '/survey' }
+
+    startPlugin()
+    await nextTick()
+    // Wait for the 120ms mount settle + dynamic import
+    await vi.advanceTimersByTimeAsync(150)
+    expect(rrwebState.recordSpy).toHaveBeenCalledTimes(1)
+    expect(rrwebState.recordSpy.mock.calls[0][0].maskAllInputs).toBe(true)
+
+    // Emit initial meta + full snapshot events and wait for the 400ms initial flush
+    rrwebState.emit({ type: 4, timestamp: 1730000000000, data: { width: 1200, height: 800 } })
+    rrwebState.emit({ type: 2, timestamp: 1730000000020, data: { node: { id: 1, pad: 'x'.repeat(250) } } })
+    await vi.advanceTimersByTimeAsync(450)
+
+    const parseSentBody = (init) => {
+      if (init?.body instanceof Uint8Array) {
+        return JSON.parse(gunzipSync(Buffer.from(init.body)).toString('utf8'))
+      }
+      return JSON.parse(init?.body || '{}')
+    }
+    const getDomCalls = () => fetchMock.mock.calls.filter(([, init]) => Boolean(parseSentBody(init)?.domReplay))
+    await vi.waitFor(() => expect(getDomCalls().length).toBeGreaterThanOrEqual(1))
+    const sentDom = parseSentBody(getDomCalls()[0][1]).domReplay
+    expect(sentDom).toMatchObject({ route: 'survey', visit: 0, seq: 0, encoding: 'gzip' })
+
+    // Trigger threshold flush (60 events) + online flush while DOM channel is active
+    for (let i = 0; i < 60; i += 1) {
+      rrwebState.emit({ type: 3, timestamp: 1730000001000 + i * 10, data: { i } })
+    }
+    await vi.advanceTimersByTimeAsync(20)
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(getDomCalls().length).toBeGreaterThanOrEqual(2))
+
+    // Navigate to a route where interaction tracking is off but DOM replay is on (maskInputs: false)
+    currentRoute.value = { path: '/dom-only' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(rrwebState.stopSpy).toHaveBeenCalledTimes(1)
+    expect(rrwebState.recordSpy).toHaveBeenCalledTimes(2)
+    expect(rrwebState.recordSpy.mock.calls[1][0].maskAllInputs).toBe(false)
+
+    // Emit an event and flush on pagehide, plus switch participant to clear DOM queue
+    rrwebState.emit({ type: 3, timestamp: 1730000005000, data: { source: 2 } })
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    store.cookieState.participantId = 'part-dom-2'
+    await nextTick()
+    // Navigate away before the 120ms mount settle completes to exercise timer cancellation
+    currentRoute.value = { path: '/plain' }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(rrwebState.stopSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('persists visit counts across page reloads and falls back to routeOrder so chunks never collide', async () => {
+    store.cookieState.consented = true
+    store.cookieState.participantId = 'part-reload'
+    currentRoute.value = { path: '/task' }
+
+    // First page load: visit 0
+    startPlugin()
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.interactionVisit).toBe(0)
+    scope.stop()
+    scope = null
+
+    // Simulate full page reload on the same route for the same participant -> visit 1
+    startPlugin()
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.interactionVisit).toBe(1)
+    scope.stop()
+    scope = null
+
+    // Simulate cleared localStorage with routeOrder still recording 3 visits -> fallback floor >= 2
+    localStorage.clear()
+    store.data.routeOrder = [{ route: 'task' }, { route: 'task' }, { route: 'task' }]
+    startPlugin()
+    await nextTick()
+    expect(store.browserEphemeral.telemetry.interactionVisit).toBe(2)
+    scope.stop()
+    scope = null
+
+    // Corrupt persisted visits JSON is ignored safely; DOM 400 upload logs console.warn
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    localStorage.setItem(`${store.config.localStorageKey}_interaction_visits`, '{bad-json')
+    viewMeta['/warn-dom'] = { recordDOM: true }
+    currentRoute.value = { path: '/warn-dom' }
+    fetchMock.mockRejectedValueOnce({ statusCode: 400, statusMessage: 'bad chunk', data: { data: { smile: 'refused' } } })
+    startPlugin()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(150)
+    rrwebState.emit({ type: 4, timestamp: 1730000000000, data: { width: 800, height: 600 } })
+    await vi.advanceTimersByTimeAsync(450)
+    await vi.waitFor(() => expect(warnSpy).toHaveBeenCalled())
   })
 })

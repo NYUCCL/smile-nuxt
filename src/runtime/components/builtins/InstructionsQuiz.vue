@@ -1,6 +1,6 @@
 <script setup>
 import { ArrowLeft, ArrowRight, CircleAlert, SquareCheckBig } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import useViewAPI from '../../composables/useViewAPI'
 
 /**
@@ -167,14 +167,31 @@ function clearQuizAnswers() {
 }
 
 /**
+ * Keeps the retry screen visible after resetting the stepper so page 1 of the
+ * quiz does not flash while async navigation back to instructions is in flight.
+ */
+const returningToInstructions = ref(false)
+
+/**
  * Return to instructions page and increment attempt counter
  */
-function returnInstructions() {
+async function returnInstructions() {
+  if (returningToInstructions.value) return
+  returningToInstructions.value = true
+  const quizRoute = api.currentRouteName()
   clearQuizAnswers() // Clear answers but preserve stepper structure
-  api.goFirstStep() // reset the quiz to first page
+  api.goFirstStep(false) // reset the quiz to first page without scrolling before unmount
 
   api.persist.attempts = api.persist.attempts + 1 // increment attempts
-  api.goToView(props.returnTo) // go back to instructions
+  try {
+    await api.goToView(props.returnTo) // go back to instructions
+  }
+  finally {
+    // Only show the reset quiz again if navigation stayed on this view
+    if (api.currentRouteName() === quizRoute) {
+      returningToInstructions.value = false
+    }
+  }
 }
 
 /**
@@ -190,7 +207,7 @@ init()
 <template>
   <!-- Quiz pages - Main quiz interface with questions -->
   <ConstrainedPage
-    v-if="api.stepIndex < qs.length && /^pages\/pg\d+$/.test(api.pathString)"
+    v-if="!returningToInstructions && api.stepIndex < qs.length && /^pages\/pg\d+$/.test(api.pathString)"
     :responsive-u-i="api.config.responsiveUI"
     :width="api.config.windowsizerRequest.width"
     :height="api.config.windowsizerRequest.height"
@@ -295,7 +312,7 @@ init()
 
   <!-- Success page - Shown when all questions are answered correctly -->
   <ConstrainedTaskWindow
-    v-else-if="api.pathString === 'feedback/success'"
+    v-else-if="!returningToInstructions && api.pathString === 'feedback/success'"
     variant="ghost"
     :responsive-u-i="api.config.responsiveUI"
     :width="api.config.windowsizerRequest.width"
@@ -322,7 +339,7 @@ init()
 
   <!-- Retry page - Shown when some questions are answered incorrectly -->
   <ConstrainedTaskWindow
-    v-else-if="api.pathString === 'feedback/retry'"
+    v-else-if="returningToInstructions || api.pathString === 'feedback/retry'"
     variant="ghost"
     :responsive-u-i="api.config.responsiveUI"
     :width="api.config.windowsizerRequest.width"
@@ -340,6 +357,7 @@ init()
       </p>
       <Button
         variant="warning-light"
+        :disabled="returningToInstructions"
         @click="returnInstructions"
       >
         Back to Instructions

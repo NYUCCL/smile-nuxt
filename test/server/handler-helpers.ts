@@ -114,6 +114,7 @@ export async function startServer(options: {
   router.get('/api/projects/:id/participants/:participantId/private', await load('api/projects/[id]/participants/[participantId]/private.get.ts'))
   router.get('/api/projects/:id/participants/:participantId/console-logs', await load('api/projects/[id]/participants/[participantId]/console-logs.get.ts'))
   router.get('/api/projects/:id/participants/:participantId/interactions', await load('api/projects/[id]/participants/[participantId]/interactions.get.ts'))
+  router.get('/api/projects/:id/participants/:participantId/dom-replay', await load('api/projects/[id]/participants/[participantId]/dom-replay.get.ts'))
   router.delete('/api/projects/:id/participants/:participantId', await load('api/projects/[id]/participants/[participantId].delete.ts'))
   // Pages the dev-auth middleware guards (the pages themselves are Nuxt's)
   for (const path of ['/dev', '/dev/**', '/presentation', '/presentation/**', '/welcome', '/dev-login', '/devices', '/presentations']) {

@@ -7,6 +7,7 @@ import {
 import RouteOrder from './RouteOrder.vue'
 import MiniBarChart from './MiniBarChart.vue'
 import ParticipantActivityPanel from './ParticipantActivityPanel.vue'
+import ParticipantPlaybackPanel from './ParticipantPlaybackPanel.vue'
 import ParticipantProgress from './ParticipantProgress.vue'
 import {
   buildAgentDebugPrompt, copyToClipboard, deviceClassLabel, deviceClassTooltip, extractQuizRows, formatDate, formatDateInTimezone, formatUtcOffset, formatDuration, formatBytes,
@@ -169,7 +170,7 @@ watch(() => props.record?.id, (newId) => {
   jsonTarget.value = 'data'
   selectedPage.value = props.initialPage || null
   if (props.initialTab) activeTab.value = normalizeTab(props.initialTab)
-  if (newId && activeTab.value === 'logs') loadParticipantLogs()
+  if (newId && (activeTab.value === 'logs' || activeTab.value === 'playback')) loadParticipantLogs()
 })
 
 watch(() => props.initialTab, (tab) => {
@@ -182,7 +183,7 @@ watch(() => props.initialPage, (page) => {
 
 watch(activeTab, (tab) => {
   emit('update:tab', tab)
-  if (tab === 'logs' && props.record?.id && consoleLogs.value === null && !logsLoading.value) {
+  if ((tab === 'logs' || tab === 'playback') && props.record?.id && consoleLogs.value === null && !logsLoading.value) {
     loadParticipantLogs()
   }
 })
@@ -192,7 +193,7 @@ watch(selectedPage, (page) => {
 })
 
 onMounted(() => {
-  if (props.record?.id && activeTab.value === 'logs' && consoleLogs.value === null && !logsLoading.value) {
+  if (props.record?.id && (activeTab.value === 'logs' || activeTab.value === 'playback') && consoleLogs.value === null && !logsLoading.value) {
     loadParticipantLogs()
   }
 })
@@ -582,10 +583,16 @@ async function togglePrivateData() {
       </div>
 
       <!-- Inspector tabs -->
-      <div class="sd-tabs sd-insp-tabs">
+      <div
+        class="sd-tabs sd-insp-tabs"
+        role="tablist"
+        aria-label="Participant inspector sections"
+      >
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'summary'"
           :data-state="activeTab === 'summary' ? 'active' : 'inactive'"
           @click="activeTab = 'summary'"
         >
@@ -594,7 +601,9 @@ async function togglePrivateData() {
         </button>
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'data'"
           :data-state="activeTab === 'data' ? 'active' : 'inactive'"
           @click="activeTab = 'data'"
         >
@@ -603,7 +612,9 @@ async function togglePrivateData() {
         </button>
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'logs'"
           :data-state="activeTab === 'logs' ? 'active' : 'inactive'"
           @click="activeTab = 'logs'"
         >
@@ -612,7 +623,9 @@ async function togglePrivateData() {
         </button>
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'telemetry'"
           :data-state="activeTab === 'telemetry' ? 'active' : 'inactive'"
           @click="activeTab = 'telemetry'"
         >
@@ -626,7 +639,9 @@ async function togglePrivateData() {
         </button>
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'playback'"
           :data-state="activeTab === 'playback' ? 'active' : 'inactive'"
           @click="activeTab = 'playback'"
         >
@@ -635,7 +650,9 @@ async function togglePrivateData() {
         </button>
         <button
           type="button"
+          role="tab"
           class="sd-tab"
+          :aria-selected="activeTab === 'json'"
           :data-state="activeTab === 'json' ? 'active' : 'inactive'"
           @click="activeTab = 'json'"
         >
@@ -697,7 +714,7 @@ async function togglePrivateData() {
               <!-- Intake-style stacked overview sheet -->
               <div class="sd-ov-sheet">
                 <div class="sd-card-title sd-ov-sheet-title">
-                  <Info class="size-3.5 inline mr-1" />
+                  <Info class="size-3.5 shrink-0" />
                   Participant Overview
                 </div>
 
@@ -1017,7 +1034,7 @@ async function togglePrivateData() {
                 class="sd-card sd-surveys-card"
               >
                 <div class="sd-card-title">
-                  <ClipboardList class="size-3.5 inline mr-1" />
+                  <ClipboardList class="size-3.5 shrink-0" />
                   Surveys ({{ participantSurveys.length }})
                 </div>
 
@@ -1130,7 +1147,7 @@ async function togglePrivateData() {
               >
                 <div class="sd-card-head">
                   <span class="sd-card-title">
-                    <Activity class="size-3.5 inline mr-1" />
+                    <Activity class="size-3.5 shrink-0" />
                     Interaction Signals
                   </span>
                   <button
@@ -1191,7 +1208,7 @@ async function togglePrivateData() {
               <div class="sd-card">
                 <div class="sd-card-head">
                   <span class="sd-card-title">
-                    <Lock class="size-3.5 inline mr-1" />
+                    <Lock class="size-3.5 shrink-0" />
                     Private Data
                   </span>
                   <button
@@ -1238,7 +1255,7 @@ async function togglePrivateData() {
             <!-- Route Order -->
             <div class="sd-card sd-summary-side">
               <div class="sd-card-title">
-                <Workflow class="size-3.5 inline mr-1" />
+                <Workflow class="size-3.5 shrink-0" />
                 Route Order
               </div>
               <RouteOrder :route-order="dataObj?.routeOrder" />
@@ -1282,7 +1299,7 @@ async function togglePrivateData() {
                 class="sd-card"
               >
                 <div class="sd-card-title">
-                  <Table2 class="size-3.5 inline mr-1" />
+                  <Table2 class="size-3.5 shrink-0" />
                   {{ activePageObj.name }} · {{ visit.key }} ({{ visit.rows.length }})
                 </div>
                 <p
@@ -1412,14 +1429,14 @@ async function togglePrivateData() {
         <!-- Console Logs tab (#39) -->
         <div
           v-else-if="activeTab === 'logs'"
-          class="sd-insp-panel"
+          class="sd-insp-panel sd-insp-logs"
         >
           <div
             v-if="record.lastError || warnings.length > 0"
             class="sd-card"
           >
             <div class="sd-card-title">
-              <AlertTriangle class="size-3.5 inline mr-1" />
+              <AlertTriangle class="size-3.5 shrink-0" />
               Recorded Save &amp; Data Issues
             </div>
             <p
@@ -1445,7 +1462,7 @@ async function togglePrivateData() {
           <div class="sd-card">
             <div class="sd-card-head">
               <span class="sd-card-title">
-                <Terminal class="size-3.5 inline mr-1" />
+                <Terminal class="size-3.5 shrink-0" />
                 Client Console Logs
                 <span
                   v-if="consoleLogs"
@@ -1563,7 +1580,7 @@ async function togglePrivateData() {
                 <button
                   v-if="isLongLogMessage(entry.message)"
                   type="button"
-                  class="sd-log-expand"
+                  class="sd-tel-icon-btn sd-log-expand"
                   :aria-label="isLogExpanded(`${entry.sessionId}-${entry.seq}-${i}`) ? 'Collapse log message' : 'Expand log message'"
                   @click="toggleLogExpanded(`${entry.sessionId}-${entry.seq}-${i}`)"
                 >
@@ -1588,7 +1605,7 @@ async function togglePrivateData() {
                 >{{ isLogCollapsed(`${entry.sessionId}-${entry.seq}-${i}`, entry.message) ? logPreview(entry.message) : entry.message }}</span>
                 <button
                   type="button"
-                  class="sd-log-copy"
+                  class="sd-tel-icon-btn sd-log-copy"
                   title="Copy this log entry for my agent"
                   aria-label="Copy this log entry for my agent"
                   @click="copySingleLogForAgent(entry, `${entry.sessionId}-${entry.seq}-${i}`)"
@@ -1610,7 +1627,7 @@ async function togglePrivateData() {
         <!-- Telemetry & Human-Detection Signals tab (#40) -->
         <div
           v-else-if="activeTab === 'telemetry'"
-          class="sd-insp-panel"
+          class="sd-insp-panel sd-insp-bounded"
         >
           <ParticipantActivityPanel
             :project-id="projectId"
@@ -1620,22 +1637,17 @@ async function togglePrivateData() {
           />
         </div>
 
-        <!-- Session Playback tab (#40, wireframe canvas + opt-in rrweb DOM replay) -->
+        <!-- Session Playback tab (#40) -->
         <div
           v-else-if="activeTab === 'playback'"
-          class="sd-insp-panel"
+          class="sd-insp-panel sd-insp-bounded"
         >
-          <div class="sd-card">
-            <div class="sd-card-title">
-              <Play class="size-3.5 inline mr-1" />
-              Session Playback
-            </div>
-            <p class="sd-help">
-              Per-route wireframe cursor/click playback and opt-in <code>rrweb</code> DOM replay
-              (for views with <code>meta: &#123; recordDOM: true &#125;</code>) will render here in Phase 4.
-            </p>
-            <RouteOrder :route-order="dataObj?.routeOrder" />
-          </div>
+          <ParticipantPlaybackPanel
+            :project-id="projectId"
+            :participant-id="record.id"
+            :route-order="dataObj?.routeOrder || []"
+            :console-entries="consoleLogs?.entries || []"
+          />
         </div>
 
         <!-- Raw JSON tab -->
@@ -1645,7 +1657,7 @@ async function togglePrivateData() {
         >
           <div class="sd-controlbar sd-json-bar">
             <span class="sd-card-title">
-              <FileJson class="size-3.5 inline mr-1" />
+              <FileJson class="size-3.5 shrink-0" />
               Raw JSON
             </span>
             <div class="sd-seg">
@@ -1743,8 +1755,8 @@ async function togglePrivateData() {
   font-size: 10px;
   font-weight: 500;
   text-transform: capitalize;
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--sd-radius);
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
   border: 1px solid var(--sd-line);
   background: var(--sd-panel-2);
   color: var(--sd-text);
@@ -1756,8 +1768,8 @@ async function togglePrivateData() {
   gap: 0.22rem;
   font-size: 10px;
   font-weight: 500;
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--sd-radius);
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
   border: 1px solid var(--sd-line);
 }
 
@@ -1819,8 +1831,8 @@ async function togglePrivateData() {
 
 .sd-status-pill {
   font-size: 10px;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
   font-weight: 500;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);
@@ -1855,8 +1867,10 @@ async function togglePrivateData() {
 .sd-btn-ghost {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.3rem;
-  padding: 0.2rem 0.5rem;
+  height: var(--sd-control-h);
+  padding: 0 0.5rem;
   font-size: var(--sd-font-xs);
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
@@ -1878,8 +1892,10 @@ async function togglePrivateData() {
 .sd-btn-danger {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.3rem;
-  padding: 0.2rem 0.55rem;
+  height: var(--sd-control-h);
+  padding: 0 0.55rem;
   font-size: var(--sd-font-xs);
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-error-line);
@@ -1916,6 +1932,18 @@ async function togglePrivateData() {
    inspector it goes below them. */
 .sd-insp-summary {
   container-type: inline-size;
+  width: 100%;
+  max-width: 960px;
+}
+
+.sd-insp-logs {
+  width: 100%;
+  max-width: 860px;
+}
+
+.sd-insp-bounded {
+  width: 100%;
+  max-width: 960px;
 }
 
 .sd-summary-cols {
@@ -2342,6 +2370,9 @@ async function togglePrivateData() {
 }
 
 .sd-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: var(--sd-font-xs);
   font-weight: 600;
   color: var(--sd-text);
@@ -2388,19 +2419,25 @@ async function togglePrivateData() {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.2rem 0.55rem;
+  height: var(--sd-control-h);
+  padding: 0 0.55rem;
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
-  background: var(--sd-panel);
+  background: var(--sd-bg);
   color: var(--sd-text-muted);
   font-size: var(--sd-font-xs);
   cursor: pointer;
 }
 
+.sd-page-pill:hover {
+  background: var(--sd-hover);
+  color: var(--sd-text);
+}
+
 .sd-page-pill.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
-  border-color: var(--sd-solid);
+  background: var(--sd-selected);
+  color: var(--sd-selected-fg);
+  border-color: var(--sd-accent);
 }
 
 .sd-pill-count {
@@ -2499,26 +2536,6 @@ async function togglePrivateData() {
   justify-content: space-between;
 }
 
-.sd-seg {
-  display: inline-flex;
-  border: 1px solid var(--sd-line);
-  border-radius: var(--sd-radius);
-  overflow: hidden;
-}
-
-.sd-seg-btn {
-  padding: 0.15rem 0.55rem;
-  font-size: var(--sd-font-xs);
-  background: var(--sd-bg);
-  color: var(--sd-text-muted);
-  cursor: pointer;
-}
-
-.sd-seg-btn.active {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
-}
-
 .sd-json-inline,
 .json-view {
   margin: 0;
@@ -2548,7 +2565,7 @@ async function togglePrivateData() {
 
 .sd-log-input,
 .sd-log-select {
-  height: 22px;
+  height: var(--sd-control-h);
   padding: 0 0.4rem;
   font-size: var(--sd-font-xs);
   border-radius: var(--sd-radius);
@@ -2648,24 +2665,6 @@ async function togglePrivateData() {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.sd-log-expand,
-.sd-log-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.1rem;
-  border-radius: 3px;
-  color: var(--sd-text-muted);
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.sd-log-expand:hover,
-.sd-log-copy:hover {
-  background: var(--sd-hover);
-  color: var(--sd-text);
 }
 
 .sd-agent-fixed {

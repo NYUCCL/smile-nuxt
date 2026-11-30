@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
 import {
-  Database, RefreshCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search,
+  Database, RotateCw, FolderGit2, Github, ClockArrowDown, GitBranch, Search,
   BarChart3, Users, AlertTriangle, Download, Bot, Monitor, Smartphone, Tablet, Tv, HelpCircle, ShieldAlert, Sparkles, Accessibility,
 } from 'lucide-vue-next'
+import DevModeLabel from '../navbar/DevModeLabel.vue'
 import DashboardOverview from './DashboardOverview.vue'
 import ParticipantInspector from './ParticipantInspector.vue'
 import ParticipantProgress from './ParticipantProgress.vue'
@@ -173,17 +174,6 @@ const problemCount = computed(() => {
   const logErrors = projectConsoleLogs.value?.summary?.errorCount ?? 0
   return saveProblems + logErrors
 })
-
-function hasRowTags(record) {
-  return record.oversize
-    || Boolean(record.lastError)
-    || record.consoleErrorCount > 0
-    || Boolean(record.webdriver)
-    || (record.telemetryFlags?.length ?? 0) > 0
-    || Boolean(record.reportedAi)
-    || Boolean(record.reportedTools)
-    || Boolean(record.reportedAssistiveTech)
-}
 
 async function loadDbInfo() {
   try {
@@ -388,13 +378,17 @@ onMounted(async () => {
 
 <template>
   <div class="dashboard sd-root">
-    <!-- Top bar -->
-    <div class="dash-header">
+    <!-- Top bar: same layout as developer, docs, and build-config modes -->
+    <nav class="dash-header">
       <div class="dash-header-left">
-        <Database class="size-4 text-sd-text-muted" />
-        <h1 class="dash-title">
-          Data Dashboard
-        </h1>
+        <DevModeLabel
+          :icon="Database"
+          label="Data Dashboard"
+          short="Data"
+        />
+      </div>
+
+      <div class="dash-header-right">
         <span
           v-if="dbInfo?.type"
           class="db-pill"
@@ -405,21 +399,23 @@ onMounted(async () => {
           class="db-pill is-scope"
           title="SMILE_DASHBOARD_SCOPE=all (showing every project in the database)"
         >All repos</span>
-      </div>
-
-      <button
-        type="button"
-        class="icon-btn"
-        title="Refresh"
-        :disabled="projectsLoading"
-        @click="refreshAll"
-      >
-        <RefreshCw
-          class="size-4"
-          :class="{ 'animate-spin': projectsLoading }"
+        <div
+          v-if="dbInfo?.type || dbInfo?.dashboardScope === 'all'"
+          class="sd-toolbar-rule"
         />
-      </button>
-    </div>
+        <Button
+          size="menu"
+          variant="toolbar"
+          class="icon-btn"
+          title="Refresh"
+          aria-label="Refresh"
+          :disabled="projectsLoading"
+          @click="refreshAll"
+        >
+          <RotateCw :class="{ 'animate-spin': projectsLoading }" />
+        </Button>
+      </div>
+    </nav>
 
     <!-- Body -->
     <div class="dash-body">
@@ -429,16 +425,16 @@ onMounted(async () => {
           v-model="mode"
           class="w-full gap-0"
         >
-          <TabsList class="mode-tabs-list">
+          <TabsList class="sd-tabs mode-tabs-list">
             <TabsTrigger
               value="live"
-              class="mode-tab-trigger"
+              class="sd-tab mode-tab-trigger"
             >
               Real <span class="tab-count">{{ realCount }}</span>
             </TabsTrigger>
             <TabsTrigger
               value="test"
-              class="mode-tab-trigger"
+              class="sd-tab mode-tab-trigger"
             >
               Testing <span class="tab-count">{{ testCount }}</span>
             </TabsTrigger>
@@ -446,51 +442,69 @@ onMounted(async () => {
         </Tabs>
 
         <div class="controls">
-          <ToggleGroup
-            v-model="viewMode"
-            type="single"
-            variant="outline"
-            size="sm"
-            class="shrink-0"
+          <div
+            class="sd-seg view-mode-seg"
+            role="group"
+            aria-label="Group projects"
           >
-            <ToggleGroupItem
+            <button
               v-if="multiRepo"
-              value="user"
+              type="button"
+              class="sd-seg-btn is-icon"
+              :class="{ active: viewMode === 'user' }"
+              :aria-pressed="viewMode === 'user'"
+              data-view-mode="user"
               title="Group by GitHub user"
-              class="size-7 p-0"
+              aria-label="Group by GitHub user"
+              @click="viewMode = 'user'"
             >
               <Github class="size-3.5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem
+            </button>
+            <button
               v-if="multiRepo"
-              value="repo"
+              type="button"
+              class="sd-seg-btn is-icon"
+              :class="{ active: viewMode === 'repo' }"
+              :aria-pressed="viewMode === 'repo'"
+              data-view-mode="repo"
               title="Group by repo"
-              class="size-7 p-0"
+              aria-label="Group by repo"
+              @click="viewMode = 'repo'"
             >
               <FolderGit2 class="size-3.5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="branch"
+            </button>
+            <button
+              type="button"
+              class="sd-seg-btn is-icon"
+              :class="{ active: viewMode === 'branch' }"
+              :aria-pressed="viewMode === 'branch'"
+              data-view-mode="branch"
               title="Group by branch"
-              class="size-7 p-0"
+              aria-label="Group by branch"
+              @click="viewMode = 'branch'"
             >
               <GitBranch class="size-3.5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="updated"
+            </button>
+            <button
+              type="button"
+              class="sd-seg-btn is-icon"
+              :class="{ active: viewMode === 'updated' }"
+              :aria-pressed="viewMode === 'updated'"
+              data-view-mode="updated"
               title="Sort by last updated"
-              class="size-7 p-0"
+              aria-label="Sort by last updated"
+              @click="viewMode = 'updated'"
             >
               <ClockArrowDown class="size-3.5" />
-            </ToggleGroupItem>
-          </ToggleGroup>
+            </button>
+          </div>
 
           <div class="search-wrap">
             <Search class="search-icon size-3.5" />
             <Input
               v-model="searchTerm"
               placeholder="Search projects…"
-              class="sd-field h-7 pl-7 text-xs"
+              class="sd-field bg-sd-bg pl-7 text-xs"
             />
           </div>
         </div>
@@ -582,10 +596,16 @@ onMounted(async () => {
               >{{ selectedProject?.mode === 'live' ? 'Real' : 'Testing' }}</span>
             </div>
 
-            <div class="sd-tabs ws-tabs">
+            <div
+              class="sd-tabs ws-tabs"
+              role="tablist"
+              aria-label="Project sections"
+            >
               <button
                 type="button"
+                role="tab"
                 class="sd-tab"
+                :aria-selected="activeWorkspaceTab === 'overview'"
                 :data-state="activeWorkspaceTab === 'overview' ? 'active' : 'inactive'"
                 @click="activeWorkspaceTab = 'overview'"
               >
@@ -594,7 +614,9 @@ onMounted(async () => {
               </button>
               <button
                 type="button"
+                role="tab"
                 class="sd-tab"
+                :aria-selected="activeWorkspaceTab === 'participants'"
                 :data-state="activeWorkspaceTab === 'participants' ? 'active' : 'inactive'"
                 @click="activeWorkspaceTab = 'participants'"
               >
@@ -603,7 +625,9 @@ onMounted(async () => {
               </button>
               <button
                 type="button"
+                role="tab"
                 class="sd-tab"
+                :aria-selected="activeWorkspaceTab === 'errors'"
                 :data-state="activeWorkspaceTab === 'errors' ? 'active' : 'inactive'"
                 @click="activeWorkspaceTab = 'errors'"
               >
@@ -616,7 +640,9 @@ onMounted(async () => {
               </button>
               <button
                 type="button"
+                role="tab"
                 class="sd-tab"
+                :aria-selected="activeWorkspaceTab === 'export'"
                 :data-state="activeWorkspaceTab === 'export' ? 'active' : 'inactive'"
                 @click="activeWorkspaceTab = 'export'"
               >
@@ -679,7 +705,7 @@ onMounted(async () => {
                     <Input
                       v-model="recordSearch"
                       placeholder="Filter ID or service…"
-                      class="sd-field h-7 pl-7 text-xs"
+                      class="sd-field bg-sd-bg pl-7 text-xs"
                     />
                   </div>
                   <div class="rec-filter-row">
@@ -780,27 +806,8 @@ onMounted(async () => {
                     :class="{ selected: record.id === selectedRecordId }"
                     @click="selectRecord(record.id)"
                   >
-                    <!-- Row 1: lifecycle progress stepper + truncated ID (left), compact local time (right) -->
+                    <!-- Row 1: recruitment channel & device (left), compact local time (right) -->
                     <span class="rec-row-top">
-                      <ParticipantProgress
-                        size="compact"
-                        :consented="Boolean(record.consented)"
-                        :verified="Boolean(record.verifiedVisibility)"
-                        :done="Boolean(record.done)"
-                        :withdrawn="Boolean(record.withdrawn)"
-                      />
-                      <span
-                        class="rec-id sd-mono truncate"
-                        :title="record.id"
-                      >{{ record.id }}</span>
-                      <span
-                        class="rec-time"
-                        :title="`Updated (your local time): ${formatDate(record.updatedAt || record.createdAt)}`"
-                      >{{ formatCompactDate(record.updatedAt || record.createdAt) }}</span>
-                    </span>
-
-                    <!-- Row 2: recruitment channel & device (left), duration & size (right) -->
-                    <span class="rec-row-meta">
                       <span class="rec-meta-left">
                         <span
                           v-if="record.recruitmentService"
@@ -835,6 +842,18 @@ onMounted(async () => {
                           <span>{{ deviceClassLabel(record.deviceClass, record.reportedDeviceType) }}</span>
                         </span>
                       </span>
+                      <span
+                        class="rec-time"
+                        :title="`Updated (your local time): ${formatDate(record.updatedAt || record.createdAt)}`"
+                      >{{ formatCompactDate(record.updatedAt || record.createdAt) }}</span>
+                    </span>
+
+                    <!-- Row 2: truncated participant ID (left), duration & data size (right) -->
+                    <span class="rec-row-id">
+                      <span
+                        class="rec-id sd-mono truncate"
+                        :title="record.id"
+                      >{{ record.id }}</span>
                       <span class="rec-meta-right">
                         <span v-if="participantDurationMs(record) !== null">{{ formatDuration(participantDurationMs(record)) }}</span>
                         <span
@@ -845,11 +864,15 @@ onMounted(async () => {
                       </span>
                     </span>
 
-                    <!-- Row 3: variable-length wrapping strip for errors, screening, and bot flags -->
-                    <span
-                      v-if="hasRowTags(record)"
-                      class="rec-tags"
-                    >
+                    <!-- Row 3: lifecycle progress chevrons + wrapping status/flag pills -->
+                    <span class="rec-row-status">
+                      <ParticipantProgress
+                        size="compact"
+                        :consented="Boolean(record.consented)"
+                        :verified="Boolean(record.verifiedVisibility)"
+                        :done="Boolean(record.done)"
+                        :withdrawn="Boolean(record.withdrawn)"
+                      />
                       <span
                         v-if="record.oversize || record.lastError"
                         class="rec-tag is-error"
@@ -976,23 +999,18 @@ onMounted(async () => {
   flex: 0 0 auto;
 }
 
-.dash-header-left {
+.dash-header-left,
+.dash-header-right {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-}
-
-.dash-title {
-  font-size: var(--sd-font-md);
-  font-weight: 600;
-  margin: 0;
-  color: var(--sd-text);
+  min-width: 0;
 }
 
 .db-pill {
   font-size: 10px;
-  padding: 0.08rem 0.45rem;
-  border-radius: 999px;
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
   border: 1px solid var(--sd-line);
   background: var(--sd-bg);
   color: var(--sd-text-muted);
@@ -1007,72 +1025,24 @@ onMounted(async () => {
 .mode-tabs-list {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  width: 100%;
-  height: auto;
-  padding: 4px;
-  gap: 4px;
-  border-radius: 0;
-  border-bottom: 1px solid var(--sd-line);
-  background: var(--sd-chrome);
 }
 
 .mode-tab-trigger {
-  border-radius: var(--sd-radius);
-  border: 1px solid transparent;
-  padding: 0.35rem 0.5rem;
-  font-size: var(--sd-font-sm);
-  font-weight: 500;
-  color: var(--sd-text-muted);
-  background: transparent;
-  box-shadow: none;
-  cursor: pointer;
-}
-
-.mode-tab-trigger:hover {
-  color: var(--sd-text);
-  background: var(--sd-hover);
-}
-
-.mode-tab-trigger[data-state='active'] {
-  background: var(--sd-solid);
-  color: var(--sd-solid-fg);
-  border-color: var(--sd-solid);
-  font-weight: 600;
-  box-shadow: none;
+  justify-content: center;
 }
 
 .tab-count {
-  font-size: 0.7rem;
+  font-size: 10px;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);
   border-radius: 999px;
-  padding: 0 0.4rem;
-  margin-left: 0.35rem;
+  padding: 0 0.35rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .mode-tab-trigger[data-state='active'] .tab-count {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
-}
-
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.3rem;
-  border-radius: var(--sd-radius);
-  color: var(--sd-text-muted);
-  cursor: pointer;
-}
-
-.icon-btn:hover {
-  background: var(--sd-hover);
-  color: var(--sd-text);
-}
-
-.icon-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .dash-body {
@@ -1092,7 +1062,11 @@ onMounted(async () => {
 }
 
 .projects-pane {
-  flex: 0 0 264px;
+  flex: 0 0 240px;
+  width: 240px;
+  max-width: 240px;
+  min-width: 0;
+  overflow: hidden;
   background: var(--sd-bg);
 }
 
@@ -1140,8 +1114,8 @@ onMounted(async () => {
 
 .mode-badge {
   font-size: 10px;
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  border-radius: 4px;
   font-weight: 500;
 }
 
@@ -1156,7 +1130,7 @@ onMounted(async () => {
 }
 
 .ws-tabs {
-  padding: 0 0.5rem;
+  padding: 0;
 }
 
 .err-pill {
@@ -1186,7 +1160,11 @@ onMounted(async () => {
 }
 
 .records-pane {
-  flex: 0 0 280px;
+  flex: 0 0 268px;
+  width: 268px;
+  max-width: 268px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .detail-pane {
@@ -1216,15 +1194,15 @@ onMounted(async () => {
 }
 
 .sd-select-inline {
-  height: 22px;
-  font-size: 10.5px;
+  height: var(--sd-control-h);
+  font-size: var(--sd-font-xs);
   text-transform: none;
   letter-spacing: 0;
-  padding: 0 0.3rem;
+  padding: 0 0.35rem;
   border-radius: var(--sd-radius);
   border: 1px solid var(--sd-line);
   background: var(--sd-bg);
-  color: var(--sd-text-muted);
+  color: var(--sd-text);
 }
 
 .pane-count {
@@ -1260,6 +1238,7 @@ onMounted(async () => {
   gap: 0.4rem;
   padding: 0.45rem;
   border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-chrome);
 }
 
 .rec-filters {
@@ -1269,7 +1248,7 @@ onMounted(async () => {
   gap: 0.35rem;
   padding: 0.45rem;
   border-bottom: 1px solid var(--sd-line);
-  background: var(--sd-panel);
+  background: var(--sd-chrome);
 }
 
 .rec-filter-row {
@@ -1383,10 +1362,13 @@ onMounted(async () => {
 .list-item {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 0.22rem;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   text-align: left;
-  padding: 0.5rem 0.65rem;
+  padding: 0.45rem 0.55rem;
   border-bottom: 1px solid var(--sd-line);
   cursor: pointer;
   color: var(--sd-text);
@@ -1403,42 +1385,40 @@ onMounted(async () => {
   box-shadow: inset 3px 0 0 var(--sd-accent);
 }
 
-.rec-row-top {
+.rec-row-top,
+.rec-row-id {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: space-between;
+  gap: 0.35rem;
+  width: 100%;
   min-width: 0;
 }
 
+.rec-row-top {
+  font-size: 10.5px;
+  color: var(--sd-text-muted);
+}
+
 .rec-id {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
 }
 
 .rec-time {
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--sd-text-muted);
 }
 
-.rec-row-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 10.5px;
-  color: var(--sd-text-muted);
-  min-width: 0;
-}
-
 .rec-meta-left {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   min-width: 0;
   overflow: hidden;
 }
@@ -1465,8 +1445,10 @@ onMounted(async () => {
 .rec-meta-right {
   display: inline-flex;
   align-items: center;
-  gap: 0.22rem;
+  gap: 0.2rem;
   flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--sd-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1475,11 +1457,14 @@ onMounted(async () => {
   opacity: 0.6;
 }
 
-.rec-tags {
+.rec-row-status {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem;
-  margin-top: 0.1rem;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.05rem;
 }
 
 .rec-tag {
@@ -1488,8 +1473,8 @@ onMounted(async () => {
   gap: 0.2rem;
   font-size: 10px;
   line-height: 1.3;
-  padding: 0.05rem 0.4rem;
-  border-radius: var(--sd-radius);
+  padding: 0.05rem 0.38rem;
+  border-radius: 4px;
   font-weight: 500;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);

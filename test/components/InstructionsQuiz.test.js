@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import InstructionsQuiz from '../../src/runtime/components/builtins/InstructionsQuiz.vue'
 import { moduleComponents, mountComponent, setupViewAPI } from './mount'
@@ -189,6 +189,37 @@ describe('InstructionsQuiz', () => {
     await answerAndSubmit({ q1: 'red', q2: '5', q3: ['rock'] })
     await button('Back to Instructions').trigger('click')
     expect(api.goToView).toHaveBeenCalledWith('my_instructions')
+  })
+
+  it('keeps the retry screen visible while navigating back to instructions', async () => {
+    await answerAndSubmit({ q1: 'red', q2: '7', q3: ['apple'] })
+
+    let resolveNav
+    api.goToView.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveNav = resolve
+    }))
+
+    await button('Back to Instructions').trigger('click')
+    await nextTick()
+
+    // Stepper is reset for the next visit, but page 1 does not flash during navigation
+    expect(api.pathString).toBe('pages/pg1')
+    expect(wrapper.text()).toContain('Sorry! You did not get all the answers correct.')
+    expect(wrapper.text()).not.toContain('Did we explain things clearly?')
+    expect(button('Back to Instructions').attributes('disabled')).toBeDefined()
+
+    // Calling returnInstructions again while navigation is in flight is a no-op
+    wrapper.vm.returnInstructions()
+    expect(api.goToView).toHaveBeenCalledTimes(1)
+    expect(api.persist.attempts).toBe(2)
+
+    // Once navigation lands on instructions, stay on the retry view until unmount
+    vi.spyOn(api, 'currentRouteName').mockReturnValue('instructions')
+    resolveNav()
+    await nextTick()
+    await nextTick()
+    expect(wrapper.text()).toContain('Sorry! You did not get all the answers correct.')
+    expect(wrapper.text()).not.toContain('Did we explain things clearly?')
   })
 
   it('keeps every question and answer when the order is randomized', async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest'
 import {
+  buildExportTelemetrySummary,
   classifyParticipantDevice,
   computeProjectStats,
   findSupersededIds,
@@ -135,7 +136,7 @@ describe('dashboard-stats utilities', () => {
       done: i % 2 === 0,
       withdrawn: i === 1,
       startedAt: 1700000000000,
-      endedAt: 1700000000000 + (i === 8 ? 900 * 60_000 : (i + 1) * 60_000), // outlier triggers overflow bin
+      endedAt: 1700000000000 + (i === 8 ? 900 * 60_000 : i === 7 ? 72 * 60_000 : (i + 1) * 60_000), // covers <60m, 60-85m, and 90+ brackets
       data: {
         pageMeta: {
           demograph: BUILTIN_META.demograph,
@@ -143,9 +144,28 @@ describe('dashboard-stats utilities', () => {
         },
         pageData_demograph: { visit_0: { data: [{ age, gender: i % 2 === 0 ? 'F' : 'M' }] } },
         pageData_device: { visit_0: { data: [{ browser: 'Firefox' }] } },
-        routeOrder: [{ route: 'task', timeDelta: (i + 1) * 1000 }, { route: 'end', timeDelta: 0 }, 'bad'],
+        routeOrder: [
+          { route: 'task', timeDelta: i === 8 ? 35 * 60_000 : i === 7 ? 90_000 : (i + 1) * 1000 },
+          { route: 'task', timeDelta: 1000 }, // summed per participant
+          { route: ' ', timeDelta: 500 },
+          { route: 'end', timeDelta: 0 },
+          'bad',
+        ],
       },
       privateData: { browserFingerprint: { os: 'Linux', browser: 'Ignored', webdriver: i === 0 } },
+      interactions: i < 2
+        ? {
+            eventCount: 250,
+            moveCount: i === 0 ? 0 : 2500,
+            clickCount: i === 0 ? 10 : 0,
+            centerClickCount: i === 0 ? 10 : 0,
+            keyCount: i === 0 ? 45 : 0,
+            pasteCount: 0,
+            untrustedCount: 0,
+            blurCount: i === 0 ? 2 : 0,
+            hiddenMs: i === 0 ? 12_000 : 0,
+          }
+        : null,
     }))
     // Also a row with non-object data and no startedAt/endedAt
     rows.push(baseRow({
@@ -167,9 +187,23 @@ describe('dashboard-stats utilities', () => {
     expect(stats.demographics.age.map(b => b.label)).toEqual([
       '<18', '18–24', '25–34', '35–44', '45–54', '55–64', '65+', 'prefer not to say',
     ])
-    expect(stats.duration.some(b => b.label.endsWith('+'))).toBe(true)
+    expect(stats.duration).toHaveLength(37)
+    expect(stats.duration.find(b => b.label === '70')?.value).toBe(1)
+    expect(stats.duration.find(b => b.label === '90+')?.value).toBe(1)
     expect(stats.device.webdriver).toEqual([{ label: 'false', value: 9 }, { label: 'true', value: 1 }])
     expect(stats.routeDurations).toHaveLength(1)
+    expect(stats.routeDurations[0]?.data).toHaveLength(43)
+    expect(stats.routeDurations[0]?.data.find(b => b.label === '0-5s')?.value).toBeGreaterThan(0)
+    expect(stats.routeDurations[0]?.data.find(b => b.label === '1m')?.value).toBe(1)
+    expect(stats.routeDurations[0]?.data.find(b => b.label === '30m+')?.value).toBe(1)
+    expect(stats.humanDetection.tracked).toBe(2)
+    expect(stats.humanDetection.distributions.pointerMoves.find(b => b.label === '0')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.pointerMoves.find(b => b.label === '2k+')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.clicks.find(b => b.label === '10–19')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.centerClickPct.find(b => b.label === '100%')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.keystrokes.find(b => b.label === '30–59')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.blurs.find(b => b.label === '2')?.value).toBe(1)
+    expect(stats.humanDetection.distributions.hiddenTime.find(b => b.label === '5–14s')?.value).toBe(1)
   })
 
   it('extracts location, IP counts, UA fallback, extended survey fields, feedback, quiz, and withdraw reasons', () => {
@@ -291,6 +325,57 @@ describe('dashboard-stats utilities', () => {
     expect(csv).toContain('3000')
     expect(csv).toContain('"{""pid"":""P1""}"')
     expect(csv).toContain('p2,false,false,false,')
+  })
+
+  it('builds telemetry export summaries and flat CSV telemetry columns', () => {
+    const tracked = buildExportTelemetrySummary({
+      eventCount: 42,
+      moveCount: 25,
+      clickCount: 6,
+      centerClickCount: 4,
+      keyCount: 10,
+      pasteCount: 2,
+      copyCount: 1,
+      untrustedCount: 0,
+      blurCount: 1,
+      hiddenMs: 3000,
+    }, true, true)
+    expect(tracked).toMatchObject({
+      tracked: true,
+      eventCount: 42,
+      moveCount: 25,
+      clickCount: 6,
+      centerClickCount: 4,
+      centerClickPct: 66.7,
+      keyCount: 10,
+      pasteCount: 2,
+      copyCount: 1,
+      webdriver: true,
+      hasDomReplay: true,
+    })
+    expect(tracked.flags).toEqual(expect.arrayContaining(['webdriver', 'center_clicks', 'heavy_paste', 'copy_detected']))
+    expect(tracked.flagCount).toBe(tracked.flags.length)
+
+    const untracked = buildExportTelemetrySummary(null, false, false)
+    expect(untracked).toMatchObject({
+      tracked: false,
+      eventCount: 0,
+      centerClickPct: null,
+      webdriver: false,
+      hasDomReplay: false,
+      flagCount: 0,
+      flags: [],
+    })
+
+    const csv = recordsToCsv([
+      { id: 'p1', consented: true, done: true, withdrawn: false, telemetry: tracked },
+      { id: 'p2', consented: true, done: false, withdrawn: false },
+    ], false, true)
+    expect(csv).toContain('telemetry_tracked,telemetry_events,telemetry_moves,telemetry_clicks,telemetry_center_click_pct')
+    expect(csv).toContain('telemetry_flag_count,telemetry_flags')
+    expect(csv).toContain('true,42,25,6,66.7,10,2,1,0,1,3000,true,true,')
+    expect(csv).toContain('center_clicks')
+    expect(csv).toContain('p2,true,false,false,,,,,,,false,0,0,0,,0,0,0,0,0,0,false,false,0,')
   })
 
   it('classifies mobile/tablet/desktop/tv/other devices and AI/tools/assistive self-reports from schema-tagged survey or userAgent', () => {
