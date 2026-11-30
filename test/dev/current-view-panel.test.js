@@ -3,6 +3,7 @@
  * what design.js says about the View on screen.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { nextTick } from 'vue'
 import CurrentViewPanel from '../../src/runtime/components/dev/sidebar/CurrentViewPanel.vue'
 import SmileDevSideBar from '../../src/runtime/components/dev/sidebar/SmileDevSideBar.vue'
 import { createStore, createFakeApi, mountComponent } from '../components/mount'
@@ -33,6 +34,7 @@ let wrapper
  */
 function mountOn(view, more, component = CurrentViewPanel) {
   const { pinia, store } = createStore((s) => {
+    s.config = { ...s.config, captureInteractions: true }
     if (more) more(s)
   })
   const next = createFakeApi(store, {
@@ -106,6 +108,38 @@ describe('CurrentViewPanel', () => {
     expect(rows().Effects).toBe('sets consentedsets done')
   })
 
+  describe('playback', () => {
+    it('is off when the config turns it off', () => {
+      mountOn(task(), (s) => {
+        s.config.captureInteractions = false
+      })
+      expect(rows().Playback).toBe('Off')
+    })
+
+    it('is off for a View whose meta turns it off', () => {
+      mountOn(task({ captureInteractions: false }))
+      expect(rows().Playback).toBe('Off for this View')
+    })
+
+    it('waits for consent', () => {
+      mountOn(task(), (s) => {
+        s.cookieState.consented = false
+      })
+      expect(rows().Playback).toBe('Starts after consent')
+    })
+
+    it('follows the recorder', async () => {
+      const store = mountOn(task(), (s) => {
+        s.cookieState.consented = true
+      })
+      expect(rows().Playback).toBe('Not recording')
+      store.browserEphemeral.telemetry.interactionActive = true
+      await nextTick()
+      expect(rows().Playback).toBe('Recording')
+      expect(wrapper.find('.sd-view-state').attributes('data-state')).toBe('ok')
+    })
+  })
+
   it('counts the visits to this View in routeOrder', () => {
     mountOn(task(), (s) => {
       s.data.routeOrder = [{ route: 'instructions' }, { route: 'stroop' }, { route: 'stroop' }]
@@ -115,7 +149,7 @@ describe('CurrentViewPanel', () => {
 
   it('shows preload, props and other meta only when the View has them', () => {
     mountOn(task())
-    expect(Object.keys(rows())).toEqual(['Component', 'Sequence', 'Requires', 'Visits'])
+    expect(Object.keys(rows())).toEqual(['Component', 'Sequence', 'Requires', 'Playback', 'Visits'])
     wrapper.unmount()
     mountOn(task({ block: 2 }, { preload: ['stimuli/*.png'], props: { nTrials: 9, practice: true } }))
     expect(rows().Preload).toBe('stimuli/*.png')

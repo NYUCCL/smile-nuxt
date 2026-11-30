@@ -61,6 +61,23 @@ const effects = computed(() => {
   return out
 })
 
+/** Whether pointer and key events are being recorded here (for playback) */
+const interactions = computed(() => {
+  const store = api.store
+  const tel = store.browserEphemeral?.telemetry
+  if (store.config?.captureInteractions === false) {
+    return { state: 'off', label: 'Off', detail: 'captureInteractions is off in the config' }
+  }
+  if (meta.value.captureInteractions === false) {
+    return { state: 'off', label: 'Off for this View', detail: 'meta.captureInteractions is false' }
+  }
+  if (tel?.interactionActive) return { state: 'ok', label: 'Recording', detail: 'Pointer, click, key and scroll events are recorded for playback' }
+  if (!store.cookieState?.consented) {
+    return { state: 'wait', label: 'Starts after consent', detail: 'Nothing is recorded until the participant consents' }
+  }
+  return { state: 'wait', label: 'Not recording', detail: 'On for this View, but the recorder is not running (no participant yet, or another tab is open)' }
+})
+
 /** How many times this View has been entered (each one is a visit_N in its page data) */
 const visits = computed(() => {
   const name = view.value?.name
@@ -79,7 +96,7 @@ const props = computed(() => Object.keys(view.value?.props ?? {}))
 /** Any other meta field set in design.js, shown as written */
 const KNOWN = new Set([
   'next', 'prev', 'type', 'sequential', 'level', 'root', 'requiresConsent', 'requiresDone', 'requiresWithdraw',
-  'allowAlways', 'setConsented', 'setDone', 'resetApp',
+  'allowAlways', 'setConsented', 'setDone', 'resetApp', 'captureInteractions',
 ])
 const other = computed(() => Object.entries(meta.value)
   .filter(([key, value]) => !KNOWN.has(key) && value !== undefined)
@@ -181,6 +198,17 @@ const other = computed(() => Object.entries(meta.value)
             >{{ item.label }}</span>
           </dd>
         </template>
+
+        <dt class="sd-label">
+          Playback
+        </dt>
+        <dd
+          class="sd-view-state"
+          :data-state="interactions.state"
+          :title="interactions.detail"
+        >
+          <span class="sd-view-dot" />{{ interactions.label }}
+        </dd>
 
         <dt class="sd-label">
           Visits
@@ -314,5 +342,24 @@ const other = computed(() => Object.entries(meta.value)
   border-color: transparent;
   color: var(--sd-warn);
   background-color: var(--sd-warn-bg);
+}
+
+.sd-view-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sd-view-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--sd-text-muted);
+}
+.sd-view-state[data-state='ok'] .sd-view-dot {
+  background-color: var(--sd-ok);
+}
+.sd-view-state[data-state='wait'] .sd-view-dot {
+  background-color: var(--sd-warn);
 }
 </style>
