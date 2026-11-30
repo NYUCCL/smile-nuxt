@@ -1,7 +1,7 @@
 <script setup>
 import { ArrowDown, Diamond, House, Presentation } from 'lucide-vue-next'
 // Vue composables
-import { watch, ref, computed } from 'vue'
+import { ref, computed } from 'vue'
 import { useRoute, navigateTo } from '#imports'
 import useLog from '../../../stores/log'
 import useAPI from '../../../composables/useAPI'
@@ -10,9 +10,6 @@ import useAPI from '../../../composables/useAPI'
  * API instance for accessing application state and methods
  */
 const api = useAPI()
-
-// Props
-const _props = defineProps(['routeName'])
 
 // Logging store
 const log = useLog()
@@ -38,22 +35,6 @@ const filteredRoutes = routes.filter((r) => {
 
 // Also exclude redirect-only routes from seqtimeline
 const allRoutes = seqtimeline.filter(r => !r.redirect).concat(filteredRoutes)
-
-/**
- * Watches the route and updates the current query
- */
-const currentQuery = ref(route.query)
-watch(route, async (newRoute, _oldRoute) => {
-  currentQuery.value = newRoute.query
-})
-
-/**
- * Set the currently hovered route
- * @param {string} route - Route name
- */
-function _setHover(route) {
-  hoverRoute.value = route
-}
 
 /**
  * Navigate to a given route

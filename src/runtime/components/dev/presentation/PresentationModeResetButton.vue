@@ -3,8 +3,6 @@ import { Home } from 'lucide-vue-next'
 import { navigateTo, useRoute } from '#imports'
 import useAPI from '../../../composables/useAPI'
 
-const _props = defineProps(['icon'])
-
 function goHome() {
   const route = useRoute()
   // If we're in the dev layout (inline presentation), switch back to devmode

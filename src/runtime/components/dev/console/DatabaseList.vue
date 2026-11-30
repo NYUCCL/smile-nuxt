@@ -14,7 +14,16 @@ import useAPI from '../../../composables/useAPI'
  * @property {string|null} data - The data path to display
  * @property {string|null} selected - Currently selected item
  */
-const props = defineProps(['data', 'selected'])
+const props = defineProps({
+  data: {
+    type: String,
+    default: null,
+  },
+  selected: {
+    type: String,
+    default: null,
+  },
+})
 
 /**
  * Initialize the API instance for accessing data and store
@@ -32,8 +41,8 @@ const emit = defineEmits(['selected'])
  * @param {number} maxLength - Maximum length before truncation
  * @returns {string} Truncated text
  */
-function truncateText(text, maxLength = 20) {
-  if (!text) return text
+function truncateText(text, maxLength = 30) {
+  if (text === null || text === undefined) return text
   const textStr = String(text)
   if (textStr.length <= maxLength) return textStr
   return textStr.substring(0, maxLength) + '...'
@@ -58,19 +67,19 @@ const header = computed(() => {
  * @returns {object | null} Data object or null if invalid path
  */
 const data_field = computed(() => {
-  if (props.data !== undefined && props.data !== null) {
-    const pieces = props.data.split('.')
-    let view_data = api.all_data
-    for (let i = 0; i < pieces.length; i++) {
-      if (view_data[pieces[i]]) {
-        view_data = view_data[pieces[i]]
-      }
+  if (props.data === undefined || props.data === null) return null
+  const pieces = props.data.split('.')
+  let view_data = api.all_data
+  for (let i = 0; i < pieces.length; i++) {
+    if (pieces[i] === '/' || pieces[i] === '') continue
+    if (view_data != null && typeof view_data === 'object' && pieces[i] in view_data) {
+      view_data = view_data[pieces[i]]
     }
-    return view_data
+    else {
+      return null
+    }
   }
-  else {
-    return null
-  }
+  return view_data != null && typeof view_data === 'object' ? view_data : null
 })
 
 /**

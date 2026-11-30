@@ -34,9 +34,8 @@ const instText = computed(() => {
 
 /**
  * Navigate to the next view in the experiment flow
- * @param {boolean} [goto] - Optional parameter for navigation control (unused in current implementation)
  */
-function finish(_goto) {
+function finish() {
   api.goFirstStep() // reset the state in case you loop back (only needed if using stepper)
   api.goNextView()
 }

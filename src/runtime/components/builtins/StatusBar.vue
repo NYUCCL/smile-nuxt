@@ -1,5 +1,5 @@
 <script setup>
-import { CircleX, Hand, Search } from 'lucide-vue-next'
+import { CircleX, Search } from 'lucide-vue-next'
 import { ref } from 'vue'
 import useSmileStore from '../../stores/smilestore'
 import useAPI from '../../composables/useAPI'
@@ -39,14 +39,6 @@ const showwithdrawmodal = ref(false) // reactive
 function toggleWithdraw() {
   showwithdrawmodal.value = !showwithdrawmodal.value // have to use .value in <script> when using ref()
   email.value = prefill_email() // update the value
-}
-
-const showreportissuemodal = ref(false) // reactive
-/**
- * Toggles the report issue modal visibility
- */
-function toggleReport() {
-  showreportissuemodal.value = !showreportissuemodal.value // have to use .value in <script> when using ref()
 }
 
 /**
@@ -127,15 +119,6 @@ function submitWithdraw() {
             >
               <CircleX />
               <span class="@[400px]:inline hidden">Withdraw</span>
-            </Button>
-            <Button
-              v-if="false"
-              variant="warning-light"
-              size="xs"
-              @click="toggleReport()"
-            >
-              <Hand />
-              Report issue
             </Button>
           </div>
         </div>

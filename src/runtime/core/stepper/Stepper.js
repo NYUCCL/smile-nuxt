@@ -81,9 +81,9 @@ export class Stepper extends StepState {
    * @param {object} [options.store] - Optional reference to the store where this stepper is saved
    */
   constructor(options = {}) {
-    const { id = null, parent = null, data = null, serializedState = null, store = null } = options
+    const { id = null, parent = null, serializedState = null, store = null } = options
     const log = useLog()
-    super(id, parent, data)
+    super(id, parent)
 
     // Store the store reference
     this._store = store
@@ -414,24 +414,6 @@ export class Stepper extends StepState {
       )
     }
 
-    // Helper function to adjust array length
-    const adjustArrayLength = (arr, targetLength, method, padValue) => {
-      if (arr.length === targetLength) return arr
-
-      if (method === 'loop') {
-        const result = []
-        for (let i = 0; i < targetLength; i++) {
-          result.push(arr[i % arr.length])
-        }
-        return result
-      }
-      else if (method === 'pad' || method === 'last') {
-        const value = method === 'last' ? arr[arr.length - 1] : padValue
-        return [...arr, ...Array(targetLength - arr.length).fill(value)]
-      }
-      return arr
-    }
-
     // Process each column according to the specified method
     const processedArrays = processedColumns.map(([, arr]) => {
       if (arr.length === maxLength) return arr
@@ -440,16 +422,20 @@ export class Stepper extends StepState {
       const padValue = actualOptions.padValue
 
       if (method === 'loop') {
-        return adjustArrayLength(arr, maxLength, 'loop')
+        const result = []
+        for (let i = 0; i < maxLength; i++) {
+          result.push(arr[i % arr.length])
+        }
+        return result
       }
       else if (method === 'pad') {
         if (padValue === undefined) {
           throw new Error('padValue is required when using the pad method')
         }
-        return adjustArrayLength(arr, maxLength, 'pad', padValue)
+        return [...arr, ...Array(maxLength - arr.length).fill(padValue)]
       }
       else if (method === 'last') {
-        return adjustArrayLength(arr, maxLength, 'pad', arr[arr.length - 1])
+        return [...arr, ...Array(maxLength - arr.length).fill(arr[arr.length - 1])]
       }
       else {
         throw new Error(`Invalid method: ${method}. Must be one of: loop, pad, last`)

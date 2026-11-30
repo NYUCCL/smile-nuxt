@@ -14,7 +14,16 @@ import useAPI from '../../../composables/useAPI'
  * @property {string|null} data - The configuration path to display
  * @property {string|null} selected - Currently selected item
  */
-const props = defineProps(['data', 'selected'])
+const props = defineProps({
+  data: {
+    type: String,
+    default: null,
+  },
+  selected: {
+    type: String,
+    default: null,
+  },
+})
 
 /**
  * Initialize the API instance for accessing configuration and store
@@ -45,19 +54,19 @@ const header = computed(() => {
  * @returns {object | null} Configuration object or null if invalid path
  */
 const data_field = computed(() => {
-  if (props.data !== undefined && props.data !== null) {
-    const pieces = props.data.split('.')
-    let view_data = api.all_config
-    for (let i = 0; i < pieces.length; i++) {
-      if (view_data != null && typeof view_data === 'object' && pieces[i] in view_data) {
-        view_data = view_data[pieces[i]]
-      }
+  if (props.data === undefined || props.data === null) return null
+  const pieces = props.data.split('.')
+  let view_data = api.all_config
+  for (let i = 0; i < pieces.length; i++) {
+    if (pieces[i] === '/' || pieces[i] === '') continue
+    if (view_data != null && typeof view_data === 'object' && pieces[i] in view_data) {
+      view_data = view_data[pieces[i]]
     }
-    return view_data
+    else {
+      return null
+    }
   }
-  else {
-    return null
-  }
+  return view_data != null && typeof view_data === 'object' ? view_data : null
 })
 
 /**

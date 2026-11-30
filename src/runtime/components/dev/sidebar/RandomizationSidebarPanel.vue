@@ -76,7 +76,7 @@ watch(
         <label class="flex items-center gap-2 cursor-pointer">
           <Switch
             :model-value="smilestore.localState.useSeed"
-            @update:model-value="smilestore.localState.useSeed = $event"
+            @update:model-value="smilestore.setUseSeed($event)"
           />
           <span class="sd-label">Fixed seed</span>
         </label>

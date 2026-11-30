@@ -72,10 +72,6 @@ class ViewAPI extends SmileAPI {
     this._index = ref(null)
     this._gvars = ref({})
 
-    // Component registry (deprecated - now stored on the Stepper's _componentRegistry)
-    // Kept for backwards compatibility but no longer populated
-    this.componentRegistry = new Map()
-
     // Capture the Vue app context for resolving globally registered components
     this._appContext = getCurrentInstance()?.appContext
 
@@ -792,7 +788,6 @@ class ViewAPI extends SmileAPI {
       this.store.localState.viewSteppers[this._page.value].data = pageData
 
       this._stepper.value.clearSubTree()
-      this.componentRegistry.clear()
     }
     this._saveStepperState()
   }
@@ -871,6 +866,7 @@ class ViewAPI extends SmileAPI {
    * @instance
    */
   _updateStepperState(data, save = true) {
+    if (!data) return
     this._dataAlongPath.value = data.dataAlongPath
     this._pathString.value = data.currentPathString
     this._path.value = data.currentPath

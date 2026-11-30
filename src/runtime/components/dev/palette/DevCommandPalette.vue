@@ -24,7 +24,7 @@ import { usePreferredDark } from '@vueuse/core'
 import useAPI from '../../../composables/useAPI'
 import { resolveColorMode, setColorMode } from '../../../composables/useColorMode'
 import { normalizeDevPalette } from '../../../composables/useDevPalette'
-import { GROUPS, commandNames, commandsFor, findCommand, fullName, timelineViews } from './commands'
+import { COMMANDS, GROUPS, commandNames, commandsFor, findCommand, fullName, timelineViews } from './commands'
 import { highlight, matchItems, parseInput } from './match'
 import { loadHistory, pushHistory } from './history'
 import { paletteRequests } from './bus'
@@ -285,10 +285,16 @@ function runRow(row) {
 }
 
 function enter() {
+  const trimmed = query.value.trim()
+  // Don't let a dev-only command name typed in the participant view (e.g. `pin`)
+  // fuzzy-match and run an unrelated command (like `pres`).
+  if (trimmed && !findCommand(trimmed, commands.value) && findCommand(trimmed, COMMANDS)) {
+    return runEntry(trimmed)
+  }
   const row = rows.value[selected.value]
   if (row) return runRow(row)
-  if (!query.value.trim()) return // nothing chosen on an empty line
-  runEntry(query.value.trim())
+  if (!trimmed) return // nothing chosen on an empty line
+  runEntry(trimmed)
 }
 
 function complete() {

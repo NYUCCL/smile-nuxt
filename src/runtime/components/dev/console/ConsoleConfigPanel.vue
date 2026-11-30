@@ -135,14 +135,6 @@ function panel_jump(index) {
   browse_panels.path = path
   save_path()
 }
-
-/**
- * Reset the developer state by clearing localStorage and reloading the page
- */
-function _resetDevState() {
-  localStorage.removeItem(api.config.devLocalStorageKey) // delete the local store
-  location.reload()
-}
 </script>
 
 <template>

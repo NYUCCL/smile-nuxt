@@ -219,9 +219,11 @@ describe('RandomizationSidebarPanel', () => {
   it('the Fixed seed switch turns the fixed seed on and off', async () => {
     const store = mountPanel()
     await switches()[0].find('button').trigger('click')
-    expect(store.localState.useSeed).toBe(false)
+    expect(store.setUseSeed).toHaveBeenCalledWith(false)
+    store.localState.useSeed = false
+    await nextTick()
     await switches()[0].find('button').trigger('click')
-    expect(store.localState.useSeed).toBe(true)
+    expect(store.setUseSeed).toHaveBeenCalledWith(true)
   })
 
   it('Update saves the typed seed and reloads the page', async () => {

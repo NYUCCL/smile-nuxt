@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useNuxtApp } from '#imports'
 import PresentationNavBar from '#smile-dev/presentation/PresentationNavBar.vue'
 import DevScope from './DevScope.vue'
 import PresentationModeView from '../builtins/PresentationModeView.vue'
@@ -8,7 +7,6 @@ import useSmileStore from '../../stores/smilestore'
 import useAPI from '../../composables/useAPI'
 import { useSmileColorMode } from '../../composables/useColorMode'
 
-const nuxtApp = useNuxtApp()
 const store = useSmileStore()
 useAPI()
 
@@ -26,16 +24,6 @@ const presentationHome = computed(() => {
 const presentationHomeProps = computed(() => {
   if (!timelineReady.value) return {}
   return store.config.global_app_components?.presentation_home_props || {}
-})
-
-// Resolve the current view from the timeline based on the experiment path
-const presentationPath = ref('/')
-
-const viewConfig = computed(() => {
-  if (!timelineReady.value) return undefined
-  const timeline = nuxtApp.$timeline
-  if (!timeline) return undefined
-  return timeline.getViewForPath(presentationPath.value)
 })
 
 const isLoading = computed(() => {
@@ -69,23 +57,11 @@ onMounted(() => {
             <p>Loading...</p>
           </div>
           <!-- Presentation home (root view) -->
-          <template v-else>
-            <component
-              :is="presentationHome"
-              v-if="presentationPath === '/' && timelineReady"
-              v-bind="presentationHomeProps"
-            />
-            <!-- Normal timeline view resolution -->
-            <component
-              :is="viewConfig.component"
-              v-else-if="viewConfig && viewConfig.component"
-              v-bind="viewConfig.props"
-            />
-            <div v-else-if="viewConfig === null && timelineReady">
-              <h1>Page not found</h1>
-              <p>No view registered for path: {{ presentationPath }}</p>
-            </div>
-          </template>
+          <component
+            :is="presentationHome"
+            v-else
+            v-bind="presentationHomeProps"
+          />
         </div>
       </div>
     </div>

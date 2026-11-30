@@ -145,8 +145,8 @@ describe('DatabaseList', () => {
       'conditions >',
       'studyData >',
       'empty >',
-      // Keys and values are cut at 20 characters
-      'aVeryLongFieldNameTh...: a value that is much...',
+      // Keys and values are cut at 30 characters
+      'aVeryLongFieldNameThatGoesOnAn...: a value that is much longer th...',
     ])
   })
 
@@ -159,6 +159,15 @@ describe('DatabaseList', () => {
     mountList('/.data.empty')
     expect(rows(wrapper)).toEqual([])
     expect(wrapper.find('.sd-tel-empty').text()).toBe('Empty currently')
+  })
+
+  it('handles null, falsy, and missing segments without crashing or falling back', () => {
+    for (const path of ['/.data.withdrawData', '/.data.withdrawData.child', '/.data.done.child', '/.data.missing']) {
+      wrapper?.unmount()
+      mountList(path)
+      expect(rows(wrapper)).toEqual([])
+      expect(wrapper.find('.sd-tel-empty').text()).toBe('Empty currently')
+    }
   })
 })
 
@@ -179,6 +188,12 @@ describe('ConfigList', () => {
       // Keys and values are cut at 30 characters
       'aSettingWithAVeryLongNameThatG...: a value that is much longer th...',
     ])
+  })
+
+  it('does not iterate a string value character by character', () => {
+    mountList('/.config.mode')
+    expect(rows(wrapper)).toEqual([])
+    expect(wrapper.find('.sd-tel-empty').text()).toBe('Empty currently')
   })
 })
 

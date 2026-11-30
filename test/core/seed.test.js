@@ -98,4 +98,12 @@ describe('Seed plugin', () => {
 
     expect(seq1).toEqual(seq2)
   })
+
+  it('setUseSeed toggles localState.useSeed as a boolean', () => {
+    const store = useSmileStore()
+    store.setUseSeed(false)
+    expect(store.localState.useSeed).toBe(false)
+    store.setUseSeed(true)
+    expect(store.localState.useSeed).toBe(true)
+  })
 })

@@ -182,6 +182,10 @@ export default defineStore('smilestore', {
       this.localState.reset = true
     },
 
+    setUseSeed(value) {
+      this.localState.useSeed = Boolean(value)
+    },
+
     setSeedID(seed) {
       if (seed === this.cookieState.seedID) {
         console.debug('SMILESTORE: seed already set to', seed)

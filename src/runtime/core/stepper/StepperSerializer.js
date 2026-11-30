@@ -108,18 +108,6 @@ export class StepperSerializer {
         return
       }
 
-      // Handle data objects that might contain component references
-      if (key === 'type' && value?.name && (value.template || value.render)) {
-        if (Stepper._componentRegistry) {
-          Stepper._componentRegistry.set(value.name, value)
-        }
-        cleaned[key] = {
-          __vueComponent: true,
-          componentName: value.name,
-        }
-        return
-      }
-
       if (
         typeof value === 'undefined'
         || value instanceof RegExp

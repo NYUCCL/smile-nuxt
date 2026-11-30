@@ -326,6 +326,16 @@ describe('the list on an empty line', () => {
     expect(entries()).not.toContain('part')
   })
 
+  it('in the participant view, typing a dev-only command like pin does not fuzzy-run another command', async () => {
+    const { store } = mountPalette({ context: 'participant' })
+    await openPalette()
+    await type('pin')
+    await press('Enter')
+    expect(store.dev.mainView).toBe('devmode')
+    expect(isOpen()).toBe(true)
+    expect(error().text()).toBe('Unknown command: pin')
+  })
+
   it('enter with nothing chosen does nothing', async () => {
     mountPalette()
     await openPalette()

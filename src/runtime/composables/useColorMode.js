@@ -76,27 +76,6 @@ const portalSelectors = [
   '[data-slot="menubar-content"]',
 ]
 
-// Global set to track experiment portal triggers
-const experimentPortalTriggers = new Set()
-
-// Function to check if an element is within an experiment context
-// eslint-disable-next-line no-unused-vars
-const _isInExperimentContext = (element) => {
-  // Check if the element or its ancestors have experiment-related selectors
-  const experimentSelectors = [
-    '#main-app',
-    '.device-container',
-    '.fullscreen-container',
-    '.dev-color-mode .device-wrapper',
-    '[data-experiment-scope]', // We can add this attribute to experiment containers
-  ]
-
-  return experimentSelectors.some((selector) => {
-    const container = document.querySelector(selector)
-    return container && container.contains(element)
-  })
-}
-
 // Function to apply color mode to experiment-scoped portaled elements only
 const applyColorModeToExperimentPortals = (mode) => {
   portalSelectors.forEach((selector) => {
@@ -176,34 +155,10 @@ const shouldBeExperimentPortal = (_portalElement) => {
   return openTriggers.length > 0
 }
 
-// Setup click tracking to identify experiment-originating portals
-const setupExperimentPortalTracking = () => {
-  if (typeof window === 'undefined') return
-
-  document.addEventListener(
-    'click',
-    (event) => {
-      const target = event.target
-      const experimentScope = target.closest('[data-experiment-scope]')
-
-      if (experimentScope) {
-        // Mark this as a potential experiment portal trigger
-        experimentPortalTriggers.add(target)
-
-        // Clean up old triggers after a delay
-        setTimeout(() => {
-          experimentPortalTriggers.delete(target)
-        }, 1000)
-      }
-    },
-    true,
-  ) // Use capture phase to catch before portal creation
-}
-
 /**
  * Creates a color mode manager for different UI contexts
  * @param {string} scope - Either 'global' or 'experiment' to specify which scope to manage
- * @param {object} options - Configuration options
+ * @param {object} _options - Configuration options
  * @returns {object} Color mode management object
  */
 // eslint-disable-next-line no-unused-vars
@@ -254,7 +209,6 @@ export function useSmileColorMode(scope = 'experiment', _options = {}) {
           // Apply to experiment-scoped portaled UI components and set up observer for new ones
           applyColorModeToExperimentPortals(newMode)
           setupPortalObserver()
-          setupExperimentPortalTracking()
         }
       })
     },

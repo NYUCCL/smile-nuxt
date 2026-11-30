@@ -7,7 +7,6 @@ import { Flag, Leaf } from 'lucide-vue-next'
  * @property {number} index - The index of this node among siblings
  * @property {number} total - The total number of siblings
  * @property {Function} isNodeSelected - Function to check if node is selected
- * @property {Function} formatData - Function to format node data
  * @property {number} depth - The current depth in the tree
  * @property {number} maxDepth - The maximum depth to render
  * @property {Array} verticalLines - Array indicating where to draw vertical lines
@@ -17,7 +16,6 @@ const props = defineProps({
   index: Number,
   total: Number,
   isNodeSelected: Function,
-  formatData: Function,
   depth: {
     type: Number,
     default: 1,
@@ -118,7 +116,6 @@ const getChildVerticalLines = (verticalLines, index, total) => {
         :index="childIndex"
         :total="state.rows.length"
         :is-node-selected="isNodeSelected"
-        :format-data="formatData"
         :depth="depth + 1"
         :max-depth="maxDepth"
         :vertical-lines="getChildVerticalLines(verticalLines, index, total)"

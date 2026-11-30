@@ -76,7 +76,7 @@ describe('StepNode', () => {
 
   const mountNode = (props) => {
     wrapper = mountComponent(StepNode, {
-      props: { index: 0, total: 1, isNodeSelected: () => false, formatData: () => '', ...props },
+      props: { index: 0, total: 1, isNodeSelected: () => false, ...props },
     })
   }
   // The drawn connectors, written as the box characters they stand for
@@ -168,12 +168,12 @@ describe('StepExplorerPanel', () => {
     vi.useRealTimers()
   })
 
-  // A stepper without steps counts its root as one step (StepState.leafNodes),
-  // so the panel's "No steps defined" text is never shown.
-  it('a view without steps has an empty tree and the step buttons disabled', async () => {
+  it('a view without steps shows empty states and disables the step buttons', async () => {
     await mountPanel()
     expect(paths()).toEqual([])
-    expect(wrapper.find('.index-display').text().replace(/\s+/g, ' ')).toBe('0/1 (/0)')
+    expect(wrapper.find('.index-display').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No steps defined')
+    expect(wrapper.text()).toContain('No data on this step')
     expect(toolbar().map(b => b.attributes('disabled'))).toEqual(['', '', '', ''])
   })
 
