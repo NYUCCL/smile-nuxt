@@ -36,11 +36,20 @@ describe('SmileDevAppMenu', () => {
     const { wrapper } = mountRail()
     expect(tooltips(wrapper).slice(0, 5)).toEqual([
       'Participant view (leaves the dev tools)',
-      'Developer mode',
       'Presentation mode',
+      'Developer mode',
       'Data dashboard',
       'Build & deploy settings',
     ])
+  })
+
+  it('a line separates the participant view and presentation mode from the developer\'s modes', () => {
+    const { wrapper } = mountRail()
+    const rule = wrapper.find('li.sd-rail-rule')
+    expect(rule.exists()).toBe(true)
+    expect(wrapper.findAll('li.sd-rail-rule')).toHaveLength(1)
+    expect(rule.element.previousElementSibling.querySelector('button').getAttribute('aria-label')).toBe('Presentation mode')
+    expect(rule.element.nextElementSibling.querySelector('button').getAttribute('aria-label')).toBe('Developer mode')
   })
 
   it('the participant view is a link to the study\'s root', () => {
@@ -125,7 +134,7 @@ describe('SmileDevAppMenu', () => {
     setFlags({ dev: true })
     vi.resetModules()
     const { DEV_MODES } = await import('../../src/runtime/components/dev/menu/devModes')
-    expect(DEV_MODES.map(m => m.view)).toEqual(['devmode', 'presentation', 'dashboard', 'docs', 'config'])
+    expect(DEV_MODES.map(m => m.view)).toEqual(['presentation', 'devmode', 'dashboard', 'docs', 'config'])
     expect(DEV_MODES.find(m => m.view === 'docs')).toMatchObject({ label: 'Docs', command: 'docs' })
   })
 })

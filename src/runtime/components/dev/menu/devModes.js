@@ -6,12 +6,14 @@
  * - view: the store.dev.mainView value
  * - label: the rail's tooltip
  * - command / aliases: what you type in the command palette
+ * - ruleAfter: the rail draws a line below this mode
  */
 import { BookMarked, BugPlay, Database, Presentation, SlidersHorizontal } from 'lucide-vue-next'
 
 export const DEV_MODES = [
+  // What an audience sees. The rail draws a line under it: the modes below are for the developer.
+  { view: 'presentation', icon: Presentation, label: 'Presentation mode', command: 'pres', aliases: ['presentation'], ruleAfter: true },
   { view: 'devmode', icon: BugPlay, label: 'Developer mode', command: 'dev', aliases: ['devmode', 'developer'] },
-  { view: 'presentation', icon: Presentation, label: 'Presentation mode', command: 'pres', aliases: ['presentation'] },
   { view: 'dashboard', icon: Database, label: 'Data dashboard', command: 'dashboard', aliases: ['dash'] },
   // Docs mode: dev server only (layouts/development.vue)
   ...(import.meta.dev

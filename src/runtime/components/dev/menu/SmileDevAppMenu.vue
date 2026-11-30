@@ -8,7 +8,8 @@ import { openCommandPalette } from '../palette/bus'
 
 /**
  * The dev tools' app menu: a narrow rail on the left. The top holds the
- * modes (developer, presentation, and a link out to the participant view);
+ * modes: the participant view (a link out) and presentation mode, a line,
+ * then the developer's modes;
  * the bottom holds the dev tools' theme and settings. Every button is the same
  * size and look; the current mode is the selected tint.
  */
@@ -57,22 +58,30 @@ const { mode: globalColorModeRaw, toggle: toggleGlobalColorMode, system } = useS
             <a href="/"><UserRound /></a>
           </SidebarMenuButton>
         </SidebarMenuItem>
-        <SidebarMenuItem
+        <template
           v-for="mode in modes"
           :key="mode.view"
         >
-          <SidebarMenuButton
-            class="sd-rail-btn"
-            :class="api.store.dev.mainView === mode.view
-              ? 'bg-sd-selected text-sd-selected-fg hover:!bg-sd-selected-hover'
-              : 'hover:!bg-sd-hover'"
-            :tooltip="mode.label"
-            :aria-label="mode.label"
-            @click="selectMode(mode.view)"
-          >
-            <component :is="mode.icon" />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              class="sd-rail-btn"
+              :class="api.store.dev.mainView === mode.view
+                ? 'bg-sd-selected text-sd-selected-fg hover:!bg-sd-selected-hover'
+                : 'hover:!bg-sd-hover'"
+              :tooltip="mode.label"
+              :aria-label="mode.label"
+              @click="selectMode(mode.view)"
+            >
+              <component :is="mode.icon" />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <!-- Above the line: what participants and an audience see. Below: the developer's tools -->
+          <li
+            v-if="mode.ruleAfter"
+            class="sd-rail-rule"
+            role="separator"
+          />
+        </template>
       </SidebarMenu>
     </SidebarContent>
 
@@ -150,6 +159,13 @@ const { mode: globalColorModeRaw, toggle: toggleGlobalColorMode, system } = useS
 .sd-rail-group > :deep(li) {
   display: flex;
   justify-content: center;
+}
+
+.sd-rail-group > :deep(li.sd-rail-rule) {
+  width: 20px;
+  height: 1px;
+  margin: 2px 0;
+  background-color: var(--sd-line);
 }
 
 .sd-rail-btn {
