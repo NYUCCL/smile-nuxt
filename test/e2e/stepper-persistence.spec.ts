@@ -25,7 +25,9 @@ test.describe('Stepper persistence across page reload', () => {
   async function getStepperState(page: Page, viewName: string): Promise<any> {
     return page.evaluate((view) => {
       // Find the smile localStorage key (pattern: smilestore-<codeName>)
-      const key = Object.keys(localStorage).find(k => k.startsWith('smilestore-'))
+      const key = Object.keys(localStorage).find(k =>
+        k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+      )
       if (!key) return null
       const store = JSON.parse(localStorage.getItem(key)!)
       return store?.resume?.viewSteppers?.[view]?.data?.stepperState ?? null
@@ -298,7 +300,9 @@ test.describe('Component references in step data', () => {
   /** Read the stepper state for a given view from localStorage. */
   async function getStepperState(page: Page, viewName: string): Promise<any> {
     return page.evaluate((view) => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('smilestore-'))
+      const key = Object.keys(localStorage).find(k =>
+        k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+      )
       if (!key) return null
       const store = JSON.parse(localStorage.getItem(key)!)
       return store?.resume?.viewSteppers?.[view]?.data?.stepperState ?? null

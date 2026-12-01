@@ -74,10 +74,12 @@ export async function consent(page: Page, db: DB): Promise<string> {
   return (await latestParticipantId(db))!
 }
 
-/** The local snapshot (the one `smilestore-*` value), or null */
+/** The local snapshot (the one `smilestore-<codeName>` state value, excluding telemetry queues), or null */
 export function readSnapshot(page: Page): Promise<any> {
   return page.evaluate(() => {
-    const key = Object.keys(localStorage).find(k => k.startsWith('smilestore-'))
+    const key = Object.keys(localStorage).find(k =>
+      k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+    )
     if (!key) return null
     try {
       return JSON.parse(localStorage.getItem(key)!)

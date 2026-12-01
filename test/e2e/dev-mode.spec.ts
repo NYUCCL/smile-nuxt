@@ -148,15 +148,15 @@ test.describe('Dev mode', () => {
 
   // ─── Console Tabs ─────────────────────────────────────────────────
 
-  test('console shows three tab buttons (browse, log, config)', async ({ page }) => {
+  test('console shows five tab buttons (browse, log, config, browser, telemetry)', async ({ page }) => {
     // Open console
     await page.keyboard.press('Control+`')
     await expect(page.locator('.console')).toBeVisible()
 
-    // The console's rail has 3 tab buttons + 1 hide button
+    // The console's rail has 5 tab buttons + 1 hide button
     const sidebar = page.locator('.console .sd-rail')
     const buttons = sidebar.getByRole('button')
-    await expect(buttons).toHaveCount(4) // browse, log, config, hide
+    await expect(buttons).toHaveCount(6) // browse, log, config, browser, telemetry, hide
   })
 
   test('Ctrl+3 cycles through console tabs', async ({ page }) => {
@@ -576,7 +576,9 @@ test.describe('Dev mode', () => {
 
     // Verify smilestore key exists before reset
     const keyBefore = await page.evaluate(() =>
-      Object.keys(localStorage).find(k => k.startsWith('smilestore-')),
+      Object.keys(localStorage).find(k =>
+        k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+      ),
     )
     expect(keyBefore).toBeTruthy()
 
@@ -598,7 +600,9 @@ test.describe('Dev mode', () => {
   test('Ctrl+R resets local state and reloads', async ({ page }) => {
     // Verify smilestore key exists before reset
     const keyBefore = await page.evaluate(() =>
-      Object.keys(localStorage).find(k => k.startsWith('smilestore-')),
+      Object.keys(localStorage).find(k =>
+        k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+      ),
     )
     expect(keyBefore).toBeTruthy()
 

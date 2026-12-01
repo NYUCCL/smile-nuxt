@@ -94,7 +94,9 @@ test.describe('Snapshot and resume (plans/sync_engine.md, step 3)', () => {
   }
 
   async function snapshotKey(page: Page): Promise<string> {
-    return page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('smilestore-'))!)
+    return page.evaluate(() => Object.keys(localStorage).find(k =>
+      k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev|data)$/.test(k),
+    )!)
   }
 
   test('the record and the position are one value in localStorage', async ({ page }) => {
@@ -102,7 +104,9 @@ test.describe('Snapshot and resume (plans/sync_engine.md, step 3)', () => {
     await openStroop(page)
     await answerTrials(page, 2)
 
-    const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('smilestore-')))
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter(k =>
+      k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev)$/.test(k),
+    ))
     expect(keys).toHaveLength(1)
 
     const snapshot = await readSnapshot(page)
@@ -233,8 +237,10 @@ test.describe('Snapshot and resume (plans/sync_engine.md, step 3)', () => {
     await finishView(other)
     await expectEachTrialOnce(db, participantId)
 
-    // Afterwards there is one value, in the new format
-    const keys = await other.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('smilestore-')))
+    // Afterwards there is one state value, in the new format (ignoring separate telemetry queues)
+    const keys = await other.evaluate(() => Object.keys(localStorage).filter(k =>
+      k.startsWith('smilestore-') && !/_(?:console_queue|interaction_queue|interaction_visits|dev)$/.test(k),
+    ))
     expect(keys).toEqual([key])
     expect((await readSnapshot(other)).v).toBe(1)
     expect((await serverRow(db, participantId)).resume).toBeTruthy()
