@@ -56,11 +56,14 @@ test('dev tools theme does not leak into the experiment preview', async ({ page 
 })
 
 /** Sets store.dev fields from the page (the dev settings, saved in the dev cookie). */
-const setDev = (page: import('@playwright/test').Page, fields: Record<string, unknown>) => page.evaluate((fields) => {
-  type Root = Element & { __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, { dev: Record<string, unknown> }> } } } } }
-  const store = (document.querySelector('#__nuxt') as Root).__vue_app__.config.globalProperties.$pinia._s.get('smilestore')!
-  Object.assign(store.dev, fields)
-}, fields)
+const setDev = async (page: import('@playwright/test').Page, fields: Record<string, unknown>) => {
+  type Root = Element & { __vue_app__?: { config?: { globalProperties?: { $pinia?: { _s?: Map<string, { dev: Record<string, unknown> }> } } } } }
+  await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as Root | null)?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('smilestore')))
+  await page.evaluate((fields) => {
+    const store = (document.querySelector('#__nuxt') as Root).__vue_app__!.config!.globalProperties!.$pinia!._s!.get('smilestore')!
+    Object.assign(store.dev, fields)
+  }, fields)
+}
 
 /**
  * Menus render at the end of <body>, outside the dev tools' .sd-root elements.
@@ -69,10 +72,12 @@ const setDev = (page: import('@playwright/test').Page, fields: Record<string, un
  */
 test('menus opened from the dev tools use the dev colors, the preview\'s do not', async ({ page }) => {
   await page.goto('/dev/demograph')
+  const devSelect = page.locator('.sd-device-controls [data-slot="select-trigger"]')
+  await expect(devSelect).toBeVisible()
   await setDev(page, { globalColorMode: 'dark', experimentColorMode: 'light', devPalette: 'london' })
   const menu = page.locator('[data-slot="select-content"]')
 
-  await page.locator('.sd-device-controls [data-slot="select-trigger"]').click()
+  await devSelect.click()
   await expect(menu).toBeVisible()
   await expect(menu).toHaveClass(/\bsd-root\b/)
   await expect(menu).toHaveClass(/\bdark\b/)
