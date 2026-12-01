@@ -4,22 +4,22 @@
  * (useDevScope.js), and the window size check (useWindowSizer.js).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { defineComponent, h, reactive, nextTick } from 'vue'
+import { defineComponent, h, reactive, ref, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { useHead } from '#imports'
-import { DEV_PALETTES, normalizeDevPalette, useDevPalette, applyDevPalette } from '../../../src/runtime/composables/useDevPalette.js'
-import { DEV_SCOPE, provideDevScope, useDevScopeClass } from '../../../src/runtime/composables/useDevScope.js'
+import { DEV_PALETTES, normalizeDevPalette, useDevPalette, useDevTheme } from '../../../src/runtime/composables/useDevPalette.js'
+import { DEV_SCOPE, provideDevScope, useDevScope } from '../../../src/runtime/composables/useDevScope.js'
 import useWindowSizer, { statusBarHeight } from '../../../src/runtime/composables/useWindowSizer.js'
 
 let api
+const preferredDark = ref(false)
 
-vi.mock('#imports', () => ({ useHead: vi.fn() }))
+vi.mock('@vueuse/core', () => ({ usePreferredDark: () => preferredDark }))
 vi.mock('../../../src/runtime/composables/useAPI', () => ({ default: () => api }))
 
 describe('dev palette', () => {
   beforeEach(() => {
-    vi.mocked(useHead).mockClear()
-    api = { store: reactive({ dev: { devPalette: 'default' } }) }
+    preferredDark.value = false
+    api = { store: reactive({ dev: { devPalette: 'default', globalColorMode: 'auto' }, config: { colorMode: 'light' } }) }
   })
 
   it('the default palette is first, and every palette has a value and a label', () => {
@@ -61,25 +61,31 @@ describe('dev palette', () => {
     expect(api.store.dev.devPalette).toBe('default')
   })
 
-  it('applyDevPalette puts the palette on <html> as data-sd-palette, live', () => {
+  it('useDevTheme exposes reactive mode, palette, and data-sd-* attrs for scoped containers', () => {
     api.store.dev.devPalette = 'github'
-    const palette = applyDevPalette()
-    expect(useHead).toHaveBeenCalledTimes(1)
-    const attrs = vi.mocked(useHead).mock.calls[0][0].htmlAttrs
-    expect(attrs['data-sd-palette']).toBe(palette)
-    expect(attrs['data-sd-palette'].value).toBe('github')
+    api.store.dev.globalColorMode = 'dark'
+    const { mode, palette, attrs } = useDevTheme()
+    expect(mode.value).toBe('dark')
+    expect(palette.value).toBe('github')
+    expect(attrs.value).toEqual({ 'data-sd-mode': 'dark', 'data-sd-palette': 'github' })
     api.store.dev.devPalette = 'london'
-    expect(attrs['data-sd-palette'].value).toBe('london')
+    api.store.dev.globalColorMode = 'light'
+    expect(attrs.value).toEqual({ 'data-sd-mode': 'light', 'data-sd-palette': 'london' })
   })
 })
 
 describe('dev scope', () => {
+  beforeEach(() => {
+    preferredDark.value = false
+    api = { store: reactive({ dev: { devPalette: 'nord', globalColorMode: 'dark' }, config: { colorMode: 'light' } }) }
+  })
+
   const Child = defineComponent({
     setup() {
-      return { cls: useDevScopeClass() }
+      return useDevScope()
     },
     render() {
-      return h('span', { class: this.cls })
+      return h('span', { class: this.scopeClass, ...this.scopeAttrs })
     },
   })
   const parent = provideArgs => defineComponent({
@@ -91,16 +97,40 @@ describe('dev scope', () => {
     },
   })
 
-  it('is "sd-root" under a component that marked its subtree', () => {
-    expect(mount(parent([])).find('span').classes()).toEqual(['sd-root'])
+  it('adds sd-root, dev mode, and data-sd-* attrs under a DevScope subtree and updates live', async () => {
+    const wrapper = mount(parent([]))
+    const span = wrapper.find('span')
+    expect(span.classes()).toEqual(['sd-root', 'dark'])
+    expect(span.attributes('data-sd-mode')).toBe('dark')
+    expect(span.attributes('data-sd-palette')).toBe('nord')
+    api.store.dev.globalColorMode = 'light'
+    api.store.dev.devPalette = 'london'
+    await nextTick()
+    expect(span.classes()).toEqual(['sd-root', 'light'])
+    expect(span.attributes('data-sd-mode')).toBe('light')
+    expect(span.attributes('data-sd-palette')).toBe('london')
   })
 
-  it('is empty outside the dev tools', () => {
-    expect(mount(parent(null)).find('span').classes()).toEqual([])
+  it('falls back to plain "sd-root" when mounted inside DevScope without a store', () => {
+    api = null
+    const span = mount(parent([])).find('span')
+    expect(span.classes()).toEqual(['sd-root'])
+    expect(span.attributes('data-sd-mode')).toBeUndefined()
+    expect(span.attributes('data-sd-palette')).toBeUndefined()
+  })
+
+  it('is empty outside the dev tools (and does not touch the store)', () => {
+    api = null
+    const span = mount(parent(null)).find('span')
+    expect(span.classes()).toEqual([])
+    expect(span.attributes('data-sd-mode')).toBeUndefined()
+    expect(span.attributes('data-sd-palette')).toBeUndefined()
   })
 
   it('is empty under a subtree marked false (the experiment preview inside the dev tools)', () => {
-    expect(mount(parent([false])).find('span').classes()).toEqual([])
+    const span = mount(parent([false])).find('span')
+    expect(span.classes()).toEqual([])
+    expect(span.attributes('data-sd-mode')).toBeUndefined()
   })
 
   it('uses a symbol as the injection key', () => {

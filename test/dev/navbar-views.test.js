@@ -122,14 +122,14 @@ describe('ViewInfoButtonGroup', () => {
     } })
     const pin = buttons(wrapper)[3]
     expect(wrapper.findComponent(Pin).exists()).toBe(true)
-    expect(pin.classes()).not.toContain('pinned')
+    expect(pin.classes()).not.toContain('sd-pinned')
 
     await pin.trigger('click')
     expect(store.dev.pinnedRoute).toBe('task')
     expect(store.dev.routePanelVisible).toBe(false)
     expect(wrapper.findComponent(PinOff).exists()).toBe(true)
-    expect(pin.classes()).toContain('pinned')
-    expect(buttons(wrapper)[4].classes()).toContain('pinned')
+    expect(pin.classes()).toContain('sd-pinned')
+    expect(buttons(wrapper)[4].classes()).toContain('sd-pinned')
   })
 
   it('unpins a pinned route', async () => {
@@ -138,7 +138,7 @@ describe('ViewInfoButtonGroup', () => {
     } })
     await buttons(wrapper)[3].trigger('click')
     expect(store.dev.pinnedRoute).toBeNull()
-    expect(buttons(wrapper)[4].classes()).not.toContain('pinned')
+    expect(buttons(wrapper)[4].classes()).not.toContain('sd-pinned')
   })
 
   it.each(['/presentation/task', '/presentation', '/task'])('has no pin button outside the dev tools (%s)', (path) => {

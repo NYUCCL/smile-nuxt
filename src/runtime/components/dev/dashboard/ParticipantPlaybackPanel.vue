@@ -113,7 +113,7 @@ function destroyReplayer() {
 function detectExperimentCrop() {
   const doc = replayer?.iframe?.contentDocument
   if (!doc) return
-  const target = doc.querySelector('.device-container, .fullscreen-container')
+  const target = doc.querySelector('.sd-device-container, .sd-fullscreen-container, .device-container, .fullscreen-container')
   if (!target) {
     cropRect.value = null
     return
@@ -652,7 +652,7 @@ function onPanelKeydown(e) {
             <button
               type="button"
               role="tab"
-              class="sd-visit-pill sd-session-pill has-dom"
+              class="sd-visit-pill sd-session-pill is-has-dom"
               :aria-selected="fullSession"
               :class="{ active: fullSession }"
               title="Play all recorded visits in sequence"
@@ -684,7 +684,7 @@ function onPanelKeydown(e) {
               :class="{
                 'active': !fullSession && selectedVisitKey === `${v.route}#${v.visit}`,
                 'is-current': fullSession && selectedVisitKey === `${v.route}#${v.visit}`,
-                'has-dom': v.hasDomReplay,
+                'is-has-dom': v.hasDomReplay,
               }"
               @click="selectVisit(`${v.route}#${v.visit}`)"
             >
@@ -1093,7 +1093,7 @@ function onPanelKeydown(e) {
   cursor: pointer;
 }
 
-.sd-visit-pill.has-dom {
+.sd-visit-pill.is-has-dom {
   color: var(--sd-text);
 }
 

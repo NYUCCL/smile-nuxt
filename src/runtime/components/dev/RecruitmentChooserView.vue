@@ -3,11 +3,13 @@ import { ArrowLeft, ArrowRight, Info, Copy, Check, Dices } from 'lucide-vue-next
 import { ref, computed } from 'vue'
 import useViewAPI from '../../composables/useViewAPI'
 import useSmileStore from '../../stores/smilestore'
+import { useDevTheme } from '../../composables/useDevPalette'
 import { provideDevScope } from '../../composables/useDevScope'
 import { copyText } from '../../utils/clipboard.js'
 
 // Dev tools UI: its menus and tooltips use the dev tools' colors
 provideDevScope()
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 
 const api = useViewAPI()
 const store = useSmileStore()
@@ -186,7 +188,11 @@ const currentService = computed(() => services[selectedService.value])
 </script>
 
 <template>
-  <div class="sd-root sd-recruit min-h-full px-4 md:px-8 lg:px-12 pt-10 pb-10 bg-background text-foreground global-color-mode">
+  <div
+    class="sd-root sd-recruit min-h-full px-4 md:px-8 lg:px-12 pt-10 pb-10 bg-background text-foreground"
+    :class="devMode"
+    v-bind="devThemeAttrs"
+  >
     <!-- Detail view for selected service -->
     <template v-if="selectedService && currentService">
       <!-- Back button -->
@@ -533,7 +539,7 @@ const currentService = computed(() => services[selectedService.value])
 </template>
 
 <style>
-.global-color-mode a:not([class*="is-"]) {
+.sd-recruit a:not([class*="is-"]) {
   color: var(--sd-link);
 }
 </style>
@@ -587,17 +593,5 @@ const currentService = computed(() => services[selectedService.value])
   background-color: var(--sd-tile-purple);
   color: var(--sd-tile-fg);
   border: none;
-}
-
-@media screen and (max-width: 599px) {
-  .text-4xl {
-    font-size: 1.5em;
-  }
-}
-
-@media screen and (max-width: 418px) {
-  .text-4xl {
-    display: none;
-  }
 }
 </style>

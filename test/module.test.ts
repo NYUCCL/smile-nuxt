@@ -264,6 +264,15 @@ describe('what the setup changes in the project\'s options', () => {
     const { nuxt } = run()
     expect(nuxt.options.css).toEqual([resolve(SRC, 'runtime/css/main.css'), '~/assets/css/app.css'])
   })
+
+  it('includes dev tools CSS only when dev tools are built (#66)', () => {
+    const prod = run()
+    expect(prod.nuxt.options.css[0]).toBe(resolve(SRC, 'runtime/css/main.css'))
+    const dev = run({ dev: true })
+    expect(dev.nuxt.options.css[0]).toBe(resolve(SRC, 'runtime/css/main-with-dev.css'))
+    const included = run({ moduleOptions: { devTools: true } })
+    expect(included.nuxt.options.css[0]).toBe(resolve(SRC, 'runtime/css/main-with-dev.css'))
+  })
 })
 
 describe('what the setup registers', () => {

@@ -10,18 +10,20 @@
       Components use these, never primitives, raw colors, or tokens meant for
       something else (chart-*, *-button).
 
-   The semantic layer is declared on every element that sets primitives
-   (:root, .light, .dark): custom properties resolve where they're declared,
-   so a nested .light/.dark scope must re-run the mapping to pick up its own
-   primitives.
+   The semantic layer is declared on every dev-scoped element (`.sd-root` and
+   `[data-sd-mode]`): custom properties resolve where they're declared, so a
+   scoped container picks up its own mode and palette primitives without
+   putting anything on `:root` or `<html>`.
 
    Only the dev tools use the --sd- names; participant pages and the
    experiment preview never do. Prefix: sd = smile dev. */
 
 /* ---- Default palette: primitives ------------------------------------- */
 
-:root,
-.light {
+.sd-root,
+.sd-root.light,
+[data-sd-mode='light'] {
+  color-scheme: light;
   --sd-p-bg: oklch(1 0 0);
   --sd-p-surface: oklch(0.967 0.001 286.375);
   --sd-p-surface-2: oklch(0.935 0.003 286.3);
@@ -80,7 +82,9 @@
   --sd-p-stripe-edge: oklch(0.76 0.13 80);
 }
 
-.dark {
+.sd-root.dark,
+[data-sd-mode='dark'] {
+  color-scheme: dark;
   /* A slate leaning toward the London palette's navy: chrome a step darker
      than the panels, the stage darker still */
   --sd-p-bg: oklch(0.235 0.012 250);
@@ -131,9 +135,10 @@
 
 /* ---- Semantic tokens (palette- and mode-independent) ------------------ */
 
-:root,
-.light,
-.dark {
+.sd-root,
+.sd-root.light,
+.sd-root.dark,
+[data-sd-mode] {
   /* Surfaces. Two roles, nothing else:
      - chrome: what frames and drives the tools: the app menu rail, toolbars,
        tab strips, section headers, control bars, footers
@@ -258,6 +263,11 @@
 .sd-root.light,
 .sd-root.dark {
   --sidebar: var(--sd-chrome); /* the app menu rail */
+  --sidebar-foreground: var(--sd-text);
+  --sidebar-accent: var(--sd-hover);
+  --sidebar-accent-foreground: var(--sd-text);
+  --sidebar-border: var(--sd-line);
+  --sidebar-ring: var(--sd-solid);
   --primary: var(--sd-solid);
   --primary-foreground: var(--sd-solid-fg);
   --ring: var(--sd-solid); /* switches use it as their checked color */
@@ -288,7 +298,8 @@
      variable names, values).
    - Controls: 24px tall. Toolbar/tab buttons, inputs, selects alike. */
 
-:root {
+.sd-root,
+[data-sd-mode] {
   --sd-font-xs: 11px;
   --sd-font-sm: 12px;
   --sd-font-md: 13px;

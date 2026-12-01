@@ -13,6 +13,7 @@
 import { BookMarked, ExternalLink, Search, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import useAPI from '../../../composables/useAPI'
+import { useDevTheme } from '../../../composables/useDevPalette'
 import { provideDevScope } from '../../../composables/useDevScope'
 import { Button } from '../../ui/button'
 import DevModeLabel from '../navbar/DevModeLabel.vue'
@@ -23,6 +24,7 @@ import './docs-prose.css'
 provideDevScope()
 
 const api = useAPI()
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 const WEBSITE = 'https://smile.gureckislab.org'
 const FIRST_PAGE = 'introduction.md'
 
@@ -106,8 +108,8 @@ async function copyCode(button) {
   catch {
     return
   }
-  button.classList.add('copied')
-  setTimeout(() => button.classList.remove('copied'), 2000)
+  button.classList.add('is-copied')
+  setTimeout(() => button.classList.remove('is-copied'), 2000)
 }
 
 // Links in a page: to another page (stay here), to a heading, or out.
@@ -212,17 +214,21 @@ watch(docsJump, (jump) => {
 </script>
 
 <template>
-  <div class="docs-view sd-root bg-sd-bg text-sd-text">
+  <div
+    class="sd-docs-view sd-root bg-sd-bg text-sd-text"
+    :class="devMode"
+    v-bind="devThemeAttrs"
+  >
     <iframe
       v-if="unavailable"
       :src="WEBSITE"
-      class="docs-website"
+      class="sd-docs-website"
       title="SMILE documentation"
     />
     <template v-else>
       <!-- The bar across the top, like developer and presentation mode's -->
       <DevScope>
-        <nav class="docs-bar sd-root flex items-center justify-between gap-4 w-full border-b border-sd-line h-9 px-3 text-xs">
+        <nav class="sd-docs-bar flex items-center justify-between gap-4 w-full border-b border-sd-line h-9 px-3 text-xs">
           <div class="flex items-center gap-4 min-w-0">
             <DevModeLabel
               :icon="BookMarked"
@@ -244,16 +250,16 @@ watch(docsJump, (jump) => {
         </nav>
       </DevScope>
 
-      <div class="docs-row">
+      <div class="sd-docs-row">
         <!-- Page list -->
         <nav
-          class="docs-nav bg-sd-chrome border-r border-sd-line"
+          class="sd-docs-nav bg-sd-chrome border-r border-sd-line"
           aria-label="Docs pages"
         >
           <div
-            class="docs-search"
+            class="sd-docs-search"
           >
-            <Search class="docs-search-icon text-sd-text-muted" />
+            <Search class="sd-docs-search-icon text-sd-text-muted" />
             <input
               ref="searchInput"
               v-model="query"
@@ -266,11 +272,11 @@ watch(docsJump, (jump) => {
             >
             <kbd
               v-if="!query"
-              class="docs-search-key border border-sd-line text-sd-text-muted"
+              class="sd-docs-search-key border border-sd-line text-sd-text-muted"
             >{{ shortcutLabel }}</kbd>
             <button
               v-else
-              class="docs-search-clear text-sd-text-muted"
+              class="sd-docs-search-clear text-sd-text-muted"
               aria-label="Clear search"
               @click="clearSearch"
             >
@@ -279,12 +285,12 @@ watch(docsJump, (jump) => {
           </div>
           <ul
             v-if="query.trim()"
-            class="docs-results"
+            class="sd-docs-results"
             data-testid="docs-results"
           >
             <li
               v-if="!results.length"
-              class="docs-empty text-sd-text-muted"
+              class="sd-docs-empty text-sd-text-muted"
             >
               Nothing found.
             </li>
@@ -293,30 +299,30 @@ watch(docsJump, (jump) => {
               :key="`${r.path}#${r.hash}-${i}`"
             >
               <button
-                class="docs-result hover:bg-sd-hover"
+                class="sd-docs-result hover:bg-sd-hover"
                 @click="openResult(r)"
               >
-                <span class="docs-result-title">{{ r.title }}<template v-if="r.heading"> › {{ r.heading }}</template></span>
-                <span class="docs-result-snippet text-sd-text-muted">{{ r.snippet }}</span>
+                <span class="sd-docs-result-title">{{ r.title }}<template v-if="r.heading"> › {{ r.heading }}</template></span>
+                <span class="sd-docs-result-snippet text-sd-text-muted">{{ r.snippet }}</span>
               </button>
             </li>
           </ul>
           <div
             v-else-if="index"
-            class="docs-pages"
+            class="sd-docs-pages"
           >
             <section
               v-for="s in index.sections"
               :key="s.section"
-              class="docs-section border-sd-line"
+              class="sd-docs-section border-sd-line"
             >
-              <p class="docs-section-title text-sd-text">
+              <p class="sd-docs-section-title text-sd-text">
                 {{ s.section }}
               </p>
               <button
                 v-for="p in s.pages"
                 :key="p.path"
-                class="docs-page-link"
+                class="sd-docs-page-link"
                 :class="p.path === current ? 'text-sd-accent' : 'text-sd-text-muted hover:text-sd-text'"
                 :aria-current="p.path === current ? 'page' : undefined"
                 @click="load(p.path)"
@@ -327,19 +333,19 @@ watch(docsJump, (jump) => {
           </div>
         </nav>
 
-        <div class="docs-column">
+        <div class="sd-docs-column">
           <!-- The page -->
           <main
             ref="content"
-            class="docs-main"
+            class="sd-docs-main"
             @click="onContentClick"
             @scroll.passive="onScroll"
           >
             <div
               v-if="page"
-              class="docs-body"
+              class="sd-docs-body"
             >
-              <div class="docs-page">
+              <div class="sd-docs-page">
                 <p
                   v-if="error"
                   class="text-sd-error"
@@ -349,7 +355,7 @@ watch(docsJump, (jump) => {
                 <!-- eslint-disable vue/no-v-html -- the module's own docs, rendered by server/dev/renderDocs.js -->
                 <article
                   class="sd-prose"
-                  :class="{ 'docs-loading': loading }"
+                  :class="{ 'sd-docs-loading': loading }"
                   data-testid="docs-page"
                   v-html="page.html"
                 />
@@ -358,37 +364,37 @@ watch(docsJump, (jump) => {
                 <!-- Previous / next page, in sidebar order -->
                 <nav
                   v-if="prevPage || nextPage"
-                  class="docs-pager border-t border-sd-line"
+                  class="sd-docs-pager border-t border-sd-line"
                   aria-label="Previous and next pages"
                   data-testid="docs-pager"
                 >
                   <button
                     v-if="prevPage"
-                    class="docs-pager-link border border-sd-line hover:border-sd-accent"
+                    class="sd-docs-pager-link border border-sd-line hover:border-sd-accent"
                     @click="load(prevPage.path)"
                   >
-                    <span class="docs-pager-desc text-sd-text-muted">Previous page</span>
-                    <span class="docs-pager-title text-sd-accent">{{ prevPage.title }}</span>
+                    <span class="sd-docs-pager-desc text-sd-text-muted">Previous page</span>
+                    <span class="sd-docs-pager-title text-sd-accent">{{ prevPage.title }}</span>
                   </button>
                   <span v-else />
                   <button
                     v-if="nextPage"
-                    class="docs-pager-link docs-pager-next border border-sd-line hover:border-sd-accent"
+                    class="sd-docs-pager-link sd-docs-pager-next border border-sd-line hover:border-sd-accent"
                     @click="load(nextPage.path)"
                   >
-                    <span class="docs-pager-desc text-sd-text-muted">Next page</span>
-                    <span class="docs-pager-title text-sd-accent">{{ nextPage.title }}</span>
+                    <span class="sd-docs-pager-desc text-sd-text-muted">Next page</span>
+                    <span class="sd-docs-pager-title text-sd-accent">{{ nextPage.title }}</span>
                   </button>
                 </nav>
               </div>
 
               <aside
                 v-if="toc.length"
-                class="docs-toc"
+                class="sd-docs-toc"
                 aria-label="On this page"
                 data-testid="docs-toc"
               >
-                <p class="docs-toc-title text-sd-text">
+                <p class="sd-docs-toc-title text-sd-text">
                   On this page
                 </p>
                 <ul class="border-l border-sd-line">
@@ -399,10 +405,10 @@ watch(docsJump, (jump) => {
                     <a
                       :href="`#${h.id}`"
                       :data-docs-hash="h.id"
-                      class="docs-toc-link"
+                      class="sd-docs-toc-link"
                       :class="[
                         `docs-toc-${Math.min(h.level, 4)}`,
-                        h.id === activeHeading ? 'docs-toc-active text-sd-accent' : 'text-sd-text-muted hover:text-sd-text',
+                        h.id === activeHeading ? 'sd-docs-toc-active text-sd-accent' : 'text-sd-text-muted hover:text-sd-text',
                       ]"
                       :aria-current="h.id === activeHeading ? 'location' : undefined"
                     >{{ h.text }}</a>
@@ -412,7 +418,7 @@ watch(docsJump, (jump) => {
             </div>
             <p
               v-else-if="error"
-              class="docs-error text-sd-error"
+              class="sd-docs-error text-sd-error"
             >
               {{ error }}
             </p>
@@ -426,46 +432,46 @@ watch(docsJump, (jump) => {
 <style scoped>
 /* Laid out like the website (VitePress): page list, then the page with
    "On this page" beside it, search in a bar across the top. */
-.docs-view {
+.sd-docs-view {
   display: flex;
   flex-direction: column;
   height: 100vh;
   width: 100%;
   overflow: hidden;
 }
-.docs-website {
+.sd-docs-website {
   width: 100%;
   height: 100%;
   border: none;
 }
 
 /* Page list */
-.docs-nav {
+.sd-docs-nav {
   width: 17rem;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.docs-pages {
+.sd-docs-pages {
   flex: 1;
   overflow-y: auto;
   padding: 0.75rem 1.25rem 1.5rem;
 }
-.docs-section:first-child {
+.sd-docs-section:first-child {
   border-top-width: 0;
 }
-.docs-section {
+.sd-docs-section {
   padding: 0.625rem 0 1.5rem;
   border-top-width: 1px;
 }
-.docs-section-title {
+.sd-docs-section-title {
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.5rem;
   padding: 0.25rem 0.5rem;
 }
-.docs-page-link {
+.sd-docs-page-link {
   display: block;
   width: 100%;
   text-align: left;
@@ -477,16 +483,16 @@ watch(docsJump, (jump) => {
 }
 
 /* The bar across the top: developer and presentation mode's bar */
-.docs-bar {
+.sd-docs-bar {
   flex-shrink: 0;
   background-color: var(--sd-bar);
 }
-.docs-row {
+.sd-docs-row {
   flex: 1;
   min-height: 0;
   display: flex;
 }
-.docs-column {
+.sd-docs-column {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -494,12 +500,12 @@ watch(docsJump, (jump) => {
   background: var(--sd-reading-bg);
 }
 /* Search, at the top of the page list; results take the list's place */
-.docs-search {
+.sd-docs-search {
   position: relative;
   flex-shrink: 0;
   margin: 0.875rem 1.25rem 0.25rem;
 }
-.docs-search input {
+.sd-docs-search input {
   width: 100%;
   height: 2rem;
   border-radius: 0.5rem;
@@ -507,13 +513,13 @@ watch(docsJump, (jump) => {
   font-size: 0.875rem;
   outline: none;
 }
-.docs-search input:focus {
+.sd-docs-search input:focus {
   border-color: var(--sd-accent);
 }
-.docs-search input::-webkit-search-cancel-button {
+.sd-docs-search input::-webkit-search-cancel-button {
   display: none;
 }
-.docs-search-icon {
+.sd-docs-search-icon {
   position: absolute;
   left: 0.625rem;
   top: 50%;
@@ -522,7 +528,7 @@ watch(docsJump, (jump) => {
   height: 0.875rem;
   pointer-events: none;
 }
-.docs-search-key {
+.sd-docs-search-key {
   position: absolute;
   right: 0.5rem;
   top: 50%;
@@ -534,30 +540,30 @@ watch(docsJump, (jump) => {
   border-radius: 0.25rem;
   pointer-events: none;
 }
-.docs-search-clear {
+.sd-docs-search-clear {
   position: absolute;
   right: 0.5rem;
   top: 50%;
   transform: translateY(-50%);
 }
-.docs-results {
+.sd-docs-results {
   flex: 1;
   overflow-y: auto;
   padding: 0.5rem 0.75rem 1rem;
 }
-.docs-result {
+.sd-docs-result {
   display: block;
   width: 100%;
   text-align: left;
   padding: 0.5rem 0.625rem;
   border-radius: 0.375rem;
 }
-.docs-result-title {
+.sd-docs-result-title {
   display: block;
   font-size: 0.875rem;
   font-weight: 500;
 }
-.docs-result-snippet {
+.sd-docs-result-snippet {
   font-size: 0.75rem;
   line-height: 1.4;
   margin-top: 0.125rem;
@@ -566,35 +572,35 @@ watch(docsJump, (jump) => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.docs-empty {
+.sd-docs-empty {
   font-size: 0.875rem;
   padding: 0.5rem;
 }
 
 /* The page and "On this page" (688px + 256px on the website) */
-.docs-main {
+.sd-docs-main {
   flex: 1;
   overflow-y: auto;
   container-type: inline-size;
 }
-.docs-body {
+.sd-docs-body {
   display: flex;
   justify-content: center;
   gap: 3rem;
   padding: 2.5rem 2rem 4rem;
 }
-.docs-page {
+.sd-docs-page {
   flex: 1;
   min-width: 0;
   max-width: 43rem;
 }
-.docs-error {
+.sd-docs-error {
   padding: 1.5rem 2rem;
 }
-.docs-loading {
+.sd-docs-loading {
   opacity: 0.5;
 }
-.docs-toc {
+.sd-docs-toc {
   width: 14rem;
   flex-shrink: 0;
   position: sticky;
@@ -604,13 +610,13 @@ watch(docsJump, (jump) => {
   overflow-y: auto;
   padding-top: 0.5rem;
 }
-.docs-toc-title {
+.sd-docs-toc-title {
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 2rem;
   padding-left: 1rem;
 }
-.docs-toc-link {
+.sd-docs-toc-link {
   display: block;
   font-size: 0.875rem;
   line-height: 1.375rem;
@@ -621,32 +627,32 @@ watch(docsJump, (jump) => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.docs-toc-3 {
+.sd-docs-toc-3 {
   padding-left: 1.75rem;
 }
-.docs-toc-4 {
+.sd-docs-toc-4 {
   padding-left: 2.5rem;
 }
-.docs-toc-active {
+.sd-docs-toc-active {
   border-left-color: var(--sd-accent);
   font-weight: 500;
 }
 /* Room for the page first: "On this page" goes when the column is narrow */
 @container (max-width: 50rem) {
-  .docs-toc {
+  .sd-docs-toc {
     display: none;
   }
 }
 
 /* Previous / next */
-.docs-pager {
+.sd-docs-pager {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
   margin-top: 3rem;
   padding-top: 1.5rem;
 }
-.docs-pager-link {
+.sd-docs-pager-link {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -655,16 +661,16 @@ watch(docsJump, (jump) => {
   border-radius: 0.5rem;
   transition: border-color 0.15s;
 }
-.docs-pager-next {
+.sd-docs-pager-next {
   align-items: flex-end;
   text-align: right;
 }
-.docs-pager-desc {
+.sd-docs-pager-desc {
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.25rem;
 }
-.docs-pager-title {
+.sd-docs-pager-title {
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.25rem;

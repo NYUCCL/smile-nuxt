@@ -32,39 +32,39 @@ const _props = defineProps({
 
 <template>
   <!-- Slide-up transition for notification -->
-  <Transition name="slide-up">
+  <Transition name="sd-slide-up">
     <div
       v-if="show"
-      class="notification"
-      :class="{ 'error-notification': type === 'error' }"
+      class="sd-notification"
+      :class="{ 'sd-error-notification': type === 'error' }"
     >
       <div
-        class="notification-content"
-        :class="{ 'error-content': type === 'error' }"
+        class="sd-notification-content"
+        :class="{ 'sd-error-content': type === 'error' }"
       >
-        <div class="command-badge">
+        <div class="sd-command-badge">
           <kbd
-            class="command-key"
-            :class="{ 'error-key': type === 'error' }"
+            class="sd-command-key"
+            :class="{ 'sd-error-key': type === 'error' }"
           >{{ command }}</kbd>
         </div>
         <div
-          class="action-text"
-          :class="{ 'error-text': type === 'error' }"
+          class="sd-action-text"
+          :class="{ 'sd-error-text': type === 'error' }"
         >
           {{ action }}
         </div>
       </div>
       <div
-        class="notification-arrow"
-        :class="{ 'error-arrow': type === 'error' }"
+        class="sd-notification-arrow"
+        :class="{ 'sd-error-arrow': type === 'error' }"
       />
     </div>
   </Transition>
 </template>
 
 <style scoped>
-.notification {
+.sd-notification {
   position: fixed;
   top: 50px;
   left: 60px;
@@ -80,27 +80,27 @@ const _props = defineProps({
   overflow: hidden;
 }
 
-.error-notification {
+.sd-error-notification {
   background: var(--sd-error-bg);
   border: 1px solid var(--sd-error-line);
 }
 
-.notification-content {
+.sd-notification-content {
   padding: 12px 16px;
   background: linear-gradient(135deg, var(--sd-bg) 0%, var(--sd-chrome) 100%);
 }
 
-.error-content {
+.sd-error-content {
   background: linear-gradient(135deg, var(--sd-error-bg) 0%, var(--sd-error-bg) 100%);
 }
 
-.command-badge {
+.sd-command-badge {
   display: flex;
   align-items: center;
   margin-bottom: 8px;
 }
 
-.command-key {
+.sd-command-key {
   background: var(--primary);
   color: var(--primary-foreground);
   padding: 4px 8px;
@@ -113,24 +113,24 @@ const _props = defineProps({
   border: 1px solid var(--primary);
 }
 
-.error-key {
+.sd-error-key {
   background: var(--sd-error);
   color: var(--sd-error-bg);
   border: 1px solid var(--sd-error);
 }
 
-.action-text {
+.sd-action-text {
   color: var(--foreground);
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.4;
 }
 
-.error-text {
+.sd-error-text {
   color: var(--sd-error);
 }
 
-.notification-arrow {
+.sd-notification-arrow {
   position: absolute;
   top: -6px;
   left: 20px;
@@ -142,30 +142,30 @@ const _props = defineProps({
   border-top: 1px solid var(--sd-line);
 }
 
-.error-arrow {
+.sd-error-arrow {
   background: var(--sd-error-bg);
   border-left: 1px solid var(--sd-error-line);
   border-top: 1px solid var(--sd-error-line);
 }
 
 /* Animation */
-.slide-up-enter-active,
-.slide-up-leave-active {
+.sd-slide-up-enter-active,
+.sd-slide-up-leave-active {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.slide-up-enter-from {
+.sd-slide-up-enter-from {
   opacity: 0;
   transform: translateX(-100%) translateY(-10px);
 }
 
-.slide-up-leave-to {
+.sd-slide-up-leave-to {
   opacity: 0;
   transform: translateX(-100%) translateY(-10px);
 }
 
 /* Stronger shadow when the dev tools are dark */
-.dark .notification {
+[data-sd-mode='dark'] .sd-notification {
   box-shadow:
     0 4px 6px -1px rgba(0, 0, 0, 0.3),
     0 2px 4px -1px rgba(0, 0, 0, 0.2),

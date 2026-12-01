@@ -59,7 +59,7 @@ const scrollToSelectedNode = () => {
     // Use the component's scope to find the selected node
     if (!treeContainer.value) return
 
-    const selectedNode = treeContainer.value.querySelector('.node-selected')
+    const selectedNode = treeContainer.value.querySelector('.sd-node-selected')
     if (!selectedNode) return
 
     try {
@@ -99,13 +99,13 @@ watch(
 <template>
   <!-- Main step explorer container -->
   <TooltipProvider v-if="api.steps">
-    <div class="tree-viewer-container">
+    <div class="sd-tree-viewer-container">
       <!-- Navigation controls section -->
       <div :class="{ disabled: !api.hasSteps() }">
-        <div class="path-display-container">
+        <div class="sd-path-display-container">
           <!-- Current path display -->
-          <div class="path-info">
-            <div class="path-display sd-mono">
+          <div class="sd-path-info">
+            <div class="sd-path-display sd-mono">
               {{ api.pathString }}
             </div>
           </div>
@@ -177,11 +177,11 @@ watch(
       <!-- Tree structure display -->
       <div
         ref="treeContainer"
-        class="tree-container"
+        class="sd-tree-container"
       >
         <div v-if="api.hasSteps()">
           <!-- Step index display -->
-          <div class="index-display">
+          <div class="sd-index-display">
             <Tooltip>
               <TooltipTrigger>{{ api.stepIndex }}/{{ api.nSteps }}</TooltipTrigger>
               <TooltipContent side="bottom">
@@ -202,14 +202,14 @@ watch(
           </div>
 
           <!-- Tree structure -->
-          <ul class="tree-root">
+          <ul class="sd-tree-root">
             <li
               v-if="stateMachine"
-              class="tree-node root-node"
+              class="sd-tree-node sd-root-node"
             >
               <ul
                 v-if="stateMachine.rows && stateMachine.rows.length > 0"
-                class="children"
+                class="sd-children"
               >
                 <StepNode
                   v-for="(state, index) in stateMachine.rows"
@@ -230,7 +230,7 @@ watch(
         <!-- Empty state when no steps defined -->
         <div
           v-else
-          class="tree-viewer-container-empty disabled"
+          class="sd-tree-viewer-container-empty disabled"
         >
           No steps defined
         </div>
@@ -238,7 +238,7 @@ watch(
 
       <!-- Global persisted variables section -->
       <div
-        class="data-container-global"
+        class="sd-data-container-global"
         :class="{ disabled: Object.keys(api.persist).length === 0 }"
       >
         <div class="sd-section">
@@ -252,7 +252,7 @@ watch(
             <Trash2 />
           </Button>
         </div>
-        <div class="global-data-display">
+        <div class="sd-global-data-display">
           <StepDataViewer
             v-if="Object.keys(api.persist).length !== 0"
             :data="api.persist"
@@ -268,13 +268,13 @@ watch(
 
       <!-- Step data section -->
       <div
-        class="data-container"
+        class="sd-data-container"
         :class="{ disabled: !api.hasSteps() }"
       >
         <div class="sd-section">
           <span>Step data <code class="sd-mono">.stepData</code></span>
         </div>
-        <div class="data-display">
+        <div class="sd-data-display">
           <StepDataViewer
             v-if="api.hasSteps()"
             :data="api.stepData"
@@ -292,7 +292,7 @@ watch(
 </template>
 
 <style scoped>
-.tree-viewer-container {
+.sd-tree-viewer-container {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -301,13 +301,13 @@ watch(
   background-color: var(--sd-bg);
 }
 
-.tree-viewer-container-empty {
+.sd-tree-viewer-container-empty {
   padding: 8px 12px;
   font-size: var(--sd-font-sm);
   color: var(--sd-text-muted);
 }
 
-.path-display-container {
+.sd-path-display-container {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -317,20 +317,20 @@ watch(
   flex-shrink: 0;
 }
 
-.path-info {
+.sd-path-info {
   display: flex;
   align-items: center;
   min-width: 0;
 }
 
-.path-display {
+.sd-path-display {
   color: var(--sd-step-path);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.index-display {
+.sd-index-display {
   position: absolute;
   top: 6px;
   right: 8px;
@@ -340,7 +340,7 @@ watch(
   color: var(--sd-step-index);
 }
 
-.tree-container {
+.sd-tree-container {
   flex: 0 1 auto; /* don't grow, can shrink, auto basis */
   overflow: auto;
   border-top: 1px solid var(--sd-line);
@@ -351,7 +351,7 @@ watch(
   background-color: var(--sd-bg);
 }
 
-.data-container-global {
+.sd-data-container-global {
   flex: 0 0 auto; /* don't grow, don't shrink, auto basis */
   overflow: visible;
   display: flex;
@@ -361,7 +361,7 @@ watch(
   text-align: left;
 }
 
-.data-container {
+.sd-data-container {
   flex: 0 0 auto; /* don't grow, don't shrink, auto basis */
   overflow: visible;
   display: flex;
@@ -370,12 +370,12 @@ watch(
   text-align: left;
 }
 
-.data-container.disabled {
+.sd-data-container.disabled {
   opacity: 0.5;
   pointer-events: none;
 }
 
-.data-container-global.disabled {
+.sd-data-container-global.disabled {
   opacity: 0.5;
   pointer-events: none;
 }
@@ -385,13 +385,13 @@ watch(
   pointer-events: none;
 }
 
-.tree-root {
+.sd-tree-root {
   list-style-type: none;
   padding: 4px 0;
   margin: 0;
 }
 
-.tree-node {
+.sd-tree-node {
   margin: 0; /* the rows touch, so the tree's lines join */
   position: relative;
   font-family: var(--font-mono), ui-monospace, monospace;
@@ -399,11 +399,11 @@ watch(
 }
 
 /* First tree node has no padding */
-.tree-root > li.tree-node {
+.sd-tree-root > li.sd-tree-node {
   padding-left: 0;
 }
 
-.global-data-display {
+.sd-global-data-display {
   flex: 1;
   overflow: auto;
   padding: 8px 12px;
@@ -411,7 +411,7 @@ watch(
   font-size: var(--sd-font-xs);
 }
 
-.data-display {
+.sd-data-display {
   flex: 1;
   overflow: auto;
   padding: 8px 12px;

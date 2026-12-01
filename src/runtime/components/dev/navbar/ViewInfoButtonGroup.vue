@@ -30,7 +30,7 @@ const currentTimelineMeta = computed(() => {
 const buttonstyle = computed(() => {
   const base = ''
   if (api.store.dev.pinnedRoute !== null) {
-    return base + ' pinned'
+    return base + ' sd-pinned'
   }
   else {
     return base
@@ -131,7 +131,7 @@ const togglePin = () => {
         <Tooltip>
           <TooltipTrigger as-child>
             <ButtonGroupItem
-              :class="{ pinned: api.store.dev.pinnedRoute !== null }"
+              :class="{ 'sd-pinned': api.store.dev.pinnedRoute !== null }"
               @click="togglePin()"
             >
               <PinOff v-if="api.store.dev.pinnedRoute !== null" />
@@ -177,7 +177,7 @@ const togglePin = () => {
 </template>
 
 <style scoped>
-.pinned {
+.sd-pinned {
   background-color: var(--sd-pinned);
   color: var(--sd-pinned-fg);
 }

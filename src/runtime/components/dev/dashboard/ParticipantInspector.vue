@@ -1687,7 +1687,7 @@ async function togglePrivateData() {
               <span>Copy JSON</span>
             </button>
           </div>
-          <pre class="json-view">{{ prettyJson }}</pre>
+          <pre class="sd-json-view">{{ prettyJson }}</pre>
         </div>
       </div>
     </template>
@@ -2537,7 +2537,7 @@ async function togglePrivateData() {
 }
 
 .sd-json-inline,
-.json-view {
+.sd-json-view {
   margin: 0;
   padding: 0.6rem 0.75rem;
   font-family: var(--font-mono), ui-monospace, monospace;

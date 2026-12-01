@@ -14,6 +14,7 @@ import {
   deviceClassLabel, deviceClassTooltip, formatDate, formatCompactDate, toMillis, formatDuration, formatBytes, participantStatus, participantDurationMs,
 } from './dashboardFormat.js'
 import useSmileStore from '../../../stores/smilestore'
+import { useDevTheme } from '../../../composables/useDevPalette'
 
 /**
  * @fileoverview Data dashboard for browsing, inspecting, debugging, and
@@ -23,6 +24,7 @@ import useSmileStore from '../../../stores/smilestore'
  */
 
 const store = useSmileStore()
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 const WORKSPACE_TABS = new Set(['overview', 'participants', 'errors', 'export'])
 const VIEW_MODES = new Set(['updated', 'branch', 'repo', 'user'])
 const INSPECTOR_TABS = new Set(['summary', 'data', 'logs', 'telemetry', 'playback', 'json'])
@@ -377,10 +379,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="dashboard sd-root">
+  <div
+    class="sd-dashboard sd-root"
+    :class="devMode"
+    v-bind="devThemeAttrs"
+  >
     <!-- Top bar: same layout as developer, docs, and build-config modes -->
-    <nav class="dash-header">
-      <div class="dash-header-left">
+    <nav class="sd-dash-header">
+      <div class="sd-dash-header-left">
         <DevModeLabel
           :icon="Database"
           label="Data Dashboard"
@@ -388,15 +394,15 @@ onMounted(async () => {
         />
       </div>
 
-      <div class="dash-header-right">
+      <div class="sd-dash-header-right">
         <span
           v-if="dbInfo?.type"
-          class="db-pill"
+          class="sd-db-pill"
           :title="dbInfo.url"
         >{{ dbInfo.type }}</span>
         <span
           v-if="dbInfo?.dashboardScope === 'all'"
-          class="db-pill is-scope"
+          class="sd-db-pill is-scope"
           title="SMILE_DASHBOARD_SCOPE=all (showing every project in the database)"
         >All repos</span>
         <div
@@ -418,30 +424,30 @@ onMounted(async () => {
     </nav>
 
     <!-- Body -->
-    <div class="dash-body">
+    <div class="sd-dash-body">
       <!-- Projects rail -->
-      <aside class="pane projects-pane">
+      <aside class="sd-pane sd-projects-pane">
         <Tabs
           v-model="mode"
           class="w-full gap-0"
         >
-          <TabsList class="sd-tabs mode-tabs-list">
+          <TabsList class="sd-tabs sd-mode-tabs-list">
             <TabsTrigger
               value="live"
-              class="sd-tab mode-tab-trigger"
+              class="sd-tab sd-mode-tab-trigger"
             >
-              Real <span class="tab-count">{{ realCount }}</span>
+              Real <span class="sd-tab-count">{{ realCount }}</span>
             </TabsTrigger>
             <TabsTrigger
               value="test"
-              class="sd-tab mode-tab-trigger"
+              class="sd-tab sd-mode-tab-trigger"
             >
-              Testing <span class="tab-count">{{ testCount }}</span>
+              Testing <span class="sd-tab-count">{{ testCount }}</span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
 
-        <div class="controls">
+        <div class="sd-controls">
           <div
             class="sd-seg view-mode-seg"
             role="group"
@@ -499,8 +505,8 @@ onMounted(async () => {
             </button>
           </div>
 
-          <div class="search-wrap">
-            <Search class="search-icon size-3.5" />
+          <div class="sd-search-wrap">
+            <Search class="sd-search-icon size-3.5" />
             <Input
               v-model="searchTerm"
               placeholder="Search projects…"
@@ -509,28 +515,28 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div class="pane-scroll">
+        <div class="sd-pane-scroll">
           <p
             v-if="projectsError"
-            class="empty is-error"
+            class="sd-empty is-error"
           >
             {{ projectsError }}
           </p>
           <p
             v-else-if="projectsLoading"
-            class="empty"
+            class="sd-empty"
           >
             Loading…
           </p>
           <p
             v-else-if="visibleProjects.length === 0"
-            class="empty"
+            class="sd-empty"
           >
             No {{ mode === 'live' ? 'real' : 'testing' }} data yet.
           </p>
           <p
             v-else-if="filteredProjectCount === 0"
-            class="empty"
+            class="sd-empty"
           >
             No projects match “{{ searchTerm }}”.
           </p>
@@ -538,11 +544,11 @@ onMounted(async () => {
             <div
               v-for="group in projectGroups"
               :key="group.label ?? '__all__'"
-              class="project-group"
+              class="sd-project-group"
             >
               <div
                 v-if="group.label"
-                class="group-label"
+                class="sd-group-label"
               >
                 {{ group.label }}
               </div>
@@ -550,19 +556,19 @@ onMounted(async () => {
                 v-for="project in group.projects"
                 :key="project.id"
                 type="button"
-                class="project-card"
+                class="sd-project-card"
                 :class="{ selected: project.id === selectedProjectId }"
                 @click="selectProject(project.id)"
               >
-                <span class="project-name truncate">{{ project.repo }}</span>
-                <span class="branch-badge">{{ project.branch }}</span>
+                <span class="sd-project-name truncate">{{ project.repo }}</span>
+                <span class="sd-branch-badge">{{ project.branch }}</span>
                 <span
                   v-if="project.errorCount > 0"
-                  class="error-dot"
+                  class="sd-error-dot"
                   :title="`${project.errorCount} save issues`"
                 />
                 <span
-                  class="record-count"
+                  class="sd-record-count"
                   :title="`${project.recordCount} records`"
                 >{{ project.recordCount }}</span>
               </button>
@@ -572,32 +578,32 @@ onMounted(async () => {
       </aside>
 
       <!-- Project workspace -->
-      <main class="workspace">
+      <main class="sd-workspace">
         <div
           v-if="!selectedProjectId"
-          class="workspace-empty"
+          class="sd-workspace-empty"
         >
-          <p class="empty">
+          <p class="sd-empty">
             Select a project from the list to view statistics, participant records, errors, and exports.
           </p>
         </div>
 
         <template v-else>
           <!-- Project subheader + workspace tabs -->
-          <div class="ws-header">
-            <div class="ws-project-meta">
-              <span class="ws-owner">{{ selectedProject?.owner }}</span>
-              <span class="ws-slash">/</span>
-              <span class="ws-repo">{{ selectedProject?.repo }}</span>
-              <span class="branch-badge">{{ selectedProject?.branch }}</span>
+          <div class="sd-ws-header">
+            <div class="sd-ws-project-meta">
+              <span class="sd-ws-owner">{{ selectedProject?.owner }}</span>
+              <span class="sd-ws-slash">/</span>
+              <span class="sd-ws-repo">{{ selectedProject?.repo }}</span>
+              <span class="sd-branch-badge">{{ selectedProject?.branch }}</span>
               <span
-                class="mode-badge"
+                class="sd-mode-badge"
                 :class="selectedProject?.mode === 'live' ? 'is-live' : 'is-test'"
               >{{ selectedProject?.mode === 'live' ? 'Real' : 'Testing' }}</span>
             </div>
 
             <div
-              class="sd-tabs ws-tabs"
+              class="sd-tabs sd-ws-tabs"
               role="tablist"
               aria-label="Project sections"
             >
@@ -635,7 +641,7 @@ onMounted(async () => {
                 <span>Errors</span>
                 <span
                   v-if="problemCount > 0"
-                  class="err-pill"
+                  class="sd-err-pill"
                 >{{ problemCount }}</span>
               </button>
               <button
@@ -653,7 +659,7 @@ onMounted(async () => {
           </div>
 
           <!-- Active workspace tab body -->
-          <div class="ws-body">
+          <div class="sd-ws-body">
             <!-- Overview -->
             <DashboardOverview
               v-if="activeWorkspaceTab === 'overview'"
@@ -667,15 +673,15 @@ onMounted(async () => {
             <!-- Participants split pane -->
             <div
               v-else-if="activeWorkspaceTab === 'participants'"
-              class="participants-split"
+              class="sd-participants-split"
             >
-              <div class="pane records-pane">
-                <div class="pane-title is-split">
+              <div class="sd-pane sd-records-pane">
+                <div class="sd-pane-title is-split">
                   <span>
                     Records
                     <span
                       v-if="!recordsLoading"
-                      class="pane-count"
+                      class="sd-pane-count"
                     >({{ filteredRecords.length }}{{ filteredRecords.length !== records.length ? ` / ${records.length}` : '' }})</span>
                   </span>
                   <select
@@ -699,16 +705,16 @@ onMounted(async () => {
                 </div>
 
                 <!-- Record search & filters -->
-                <div class="rec-filters">
-                  <div class="search-wrap">
-                    <Search class="search-icon size-3.5" />
+                <div class="sd-rec-filters">
+                  <div class="sd-search-wrap">
+                    <Search class="sd-search-icon size-3.5" />
                     <Input
                       v-model="recordSearch"
                       placeholder="Filter ID or service…"
                       class="sd-field bg-sd-bg pl-7 text-xs"
                     />
                   </div>
-                  <div class="rec-filter-row">
+                  <div class="sd-rec-filter-row">
                     <select
                       v-model="statusFilter"
                       aria-label="Filter by status"
@@ -772,28 +778,28 @@ onMounted(async () => {
                   </div>
                 </div>
 
-                <div class="pane-scroll records-scroll">
+                <div class="sd-pane-scroll sd-records-scroll">
                   <p
                     v-if="recordsError"
-                    class="empty is-error"
+                    class="sd-empty is-error"
                   >
                     {{ recordsError }}
                   </p>
                   <p
                     v-else-if="recordsLoading"
-                    class="empty"
+                    class="sd-empty"
                   >
                     Loading…
                   </p>
                   <p
                     v-else-if="records.length === 0"
-                    class="empty"
+                    class="sd-empty"
                   >
                     No records in this project.
                   </p>
                   <p
                     v-else-if="filteredRecords.length === 0"
-                    class="empty"
+                    class="sd-empty"
                   >
                     No records match the current filter.
                   </p>
@@ -802,20 +808,20 @@ onMounted(async () => {
                     v-else
                     :key="record.id"
                     type="button"
-                    class="list-item"
+                    class="sd-list-item"
                     :class="{ selected: record.id === selectedRecordId }"
                     @click="selectRecord(record.id)"
                   >
                     <!-- Row 1: recruitment channel & device (left), compact local time (right) -->
-                    <span class="rec-row-top">
-                      <span class="rec-meta-left">
+                    <span class="sd-rec-row-top">
+                      <span class="sd-rec-meta-left">
                         <span
                           v-if="record.recruitmentService"
-                          class="rec-channel"
+                          class="sd-rec-channel"
                         >{{ record.recruitmentService }}</span>
                         <span
                           v-if="record.deviceClass"
-                          class="rec-device"
+                          class="sd-rec-device"
                           :class="record.deviceClass === 'mobile' ? 'is-mobile' : ''"
                           :title="deviceClassTooltip(record)"
                         >
@@ -843,29 +849,29 @@ onMounted(async () => {
                         </span>
                       </span>
                       <span
-                        class="rec-time"
+                        class="sd-rec-time"
                         :title="`Updated (your local time): ${formatDate(record.updatedAt || record.createdAt)}`"
                       >{{ formatCompactDate(record.updatedAt || record.createdAt) }}</span>
                     </span>
 
                     <!-- Row 2: truncated participant ID (left), duration & data size (right) -->
-                    <span class="rec-row-id">
+                    <span class="sd-rec-row-id">
                       <span
-                        class="rec-id sd-mono truncate"
+                        class="sd-rec-id sd-mono truncate"
                         :title="record.id"
                       >{{ record.id }}</span>
-                      <span class="rec-meta-right">
+                      <span class="sd-rec-meta-right">
                         <span v-if="participantDurationMs(record) !== null">{{ formatDuration(participantDurationMs(record)) }}</span>
                         <span
                           v-if="participantDurationMs(record) !== null && record.dataBytes != null"
-                          class="rec-sep"
+                          class="sd-rec-sep"
                         >·</span>
                         <span v-if="record.dataBytes != null">{{ formatBytes(record.dataBytes) }}</span>
                       </span>
                     </span>
 
                     <!-- Row 3: lifecycle progress chevrons + wrapping status/flag pills -->
-                    <span class="rec-row-status">
+                    <span class="sd-rec-row-status">
                       <ParticipantProgress
                         size="compact"
                         :consented="Boolean(record.consented)"
@@ -875,17 +881,17 @@ onMounted(async () => {
                       />
                       <span
                         v-if="record.oversize || record.lastError"
-                        class="rec-tag is-error"
+                        class="sd-rec-tag is-error"
                         :title="record.lastError || 'Oversize record'"
                       >{{ record.oversize ? 'Oversize' : 'Save error' }}</span>
                       <span
                         v-if="record.consoleErrorCount > 0"
-                        class="rec-tag is-error"
+                        class="sd-rec-tag is-error"
                         :title="`${record.consoleErrorCount} console ${record.consoleErrorCount === 1 ? 'error' : 'errors'}`"
                       >{{ record.consoleErrorCount }} err</span>
                       <span
                         v-if="record.webdriver"
-                        class="rec-tag is-error is-clickable"
+                        class="sd-rec-tag is-error is-clickable"
                         title="navigator.webdriver is true — click to inspect Telemetry & Signals"
                         @click.stop="selectRecord(record.id, 'telemetry')"
                       >
@@ -894,7 +900,7 @@ onMounted(async () => {
                       </span>
                       <span
                         v-if="record.reportedAi"
-                        class="rec-tag is-error"
+                        class="sd-rec-tag is-error"
                         title="Participant self-reported as AI in device survey"
                       >
                         <Sparkles class="size-2.5" />
@@ -902,7 +908,7 @@ onMounted(async () => {
                       </span>
                       <span
                         v-if="record.reportedTools"
-                        class="rec-tag is-withdrawn"
+                        class="sd-rec-tag is-withdrawn"
                         title="Participant reported using AI or external tools in device survey"
                       >
                         <Sparkles class="size-2.5" />
@@ -910,7 +916,7 @@ onMounted(async () => {
                       </span>
                       <span
                         v-if="record.reportedAssistiveTech"
-                        class="rec-tag is-in_progress"
+                        class="sd-rec-tag is-in_progress"
                         title="Participant reported using assistive technology in device survey"
                       >
                         <Accessibility class="size-2.5" />
@@ -918,7 +924,7 @@ onMounted(async () => {
                       </span>
                       <span
                         v-if="(record.telemetryFlags?.length ?? 0) > 0"
-                        class="rec-tag is-clickable"
+                        class="sd-rec-tag is-clickable"
                         :class="record.telemetryFlags.some(f => f.severity === 'high') ? 'is-error' : 'is-withdrawn'"
                         :title="`${record.telemetryFlags.map(f => f.detail ? `${f.label}: ${f.detail}` : f.label || f.shortLabel).join('\n')}\nClick to inspect telemetry & flags`"
                         @click.stop="selectRecord(record.id, 'telemetry')"
@@ -931,7 +937,7 @@ onMounted(async () => {
                 </div>
               </div>
 
-              <div class="pane detail-pane">
+              <div class="sd-pane sd-detail-pane">
                 <ParticipantInspector
                   :project-id="selectedProjectId"
                   :project="selectedProject"
@@ -977,7 +983,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.dashboard {
+.sd-dashboard {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -987,7 +993,7 @@ onMounted(async () => {
   color: var(--sd-text);
 }
 
-.dash-header {
+.sd-dash-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -999,15 +1005,15 @@ onMounted(async () => {
   flex: 0 0 auto;
 }
 
-.dash-header-left,
-.dash-header-right {
+.sd-dash-header-left,
+.sd-dash-header-right {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
 }
 
-.db-pill {
+.sd-db-pill {
   font-size: 10px;
   padding: 0.08rem 0.4rem;
   border-radius: 4px;
@@ -1016,22 +1022,22 @@ onMounted(async () => {
   color: var(--sd-text-muted);
 }
 
-.db-pill.is-scope {
+.sd-db-pill.is-scope {
   background: var(--sd-info-bg);
   color: var(--sd-info);
   border-color: transparent;
 }
 
-.mode-tabs-list {
+.sd-mode-tabs-list {
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
 
-.mode-tab-trigger {
+.sd-mode-tab-trigger {
   justify-content: center;
 }
 
-.tab-count {
+.sd-tab-count {
   font-size: 10px;
   background: var(--sd-panel-2);
   color: var(--sd-text-muted);
@@ -1040,12 +1046,12 @@ onMounted(async () => {
   font-variant-numeric: tabular-nums;
 }
 
-.mode-tab-trigger[data-state='active'] .tab-count {
+.sd-mode-tab-trigger[data-state='active'] .sd-tab-count {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
 }
 
-.dash-body {
+.sd-dash-body {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -1054,14 +1060,14 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.pane {
+.sd-pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--sd-line);
 }
 
-.projects-pane {
+.sd-projects-pane {
   flex: 0 0 240px;
   width: 240px;
   max-width: 240px;
@@ -1070,7 +1076,7 @@ onMounted(async () => {
   background: var(--sd-bg);
 }
 
-.workspace {
+.sd-workspace {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -1078,19 +1084,19 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.workspace-empty {
+.sd-workspace-empty {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 100%;
 }
 
-.ws-header {
+.sd-ws-header {
   flex: 0 0 auto;
   background: var(--sd-chrome);
 }
 
-.ws-project-meta {
+.sd-ws-project-meta {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -1099,41 +1105,41 @@ onMounted(async () => {
   font-size: var(--sd-font-sm);
 }
 
-.ws-owner {
+.sd-ws-owner {
   color: var(--sd-text-muted);
 }
 
-.ws-slash {
+.sd-ws-slash {
   color: var(--sd-text-muted);
 }
 
-.ws-repo {
+.sd-ws-repo {
   font-weight: 600;
   color: var(--sd-text);
 }
 
-.mode-badge {
+.sd-mode-badge {
   font-size: 10px;
   padding: 0.05rem 0.4rem;
   border-radius: 4px;
   font-weight: 500;
 }
 
-.mode-badge.is-live {
+.sd-mode-badge.is-live {
   background: var(--sd-ok-bg);
   color: var(--sd-ok);
 }
 
-.mode-badge.is-test {
+.sd-mode-badge.is-test {
   background: var(--sd-warn-bg);
   color: var(--sd-warn);
 }
 
-.ws-tabs {
+.sd-ws-tabs {
   padding: 0;
 }
 
-.err-pill {
+.sd-err-pill {
   font-size: 10px;
   padding: 0 0.35rem;
   border-radius: 999px;
@@ -1142,7 +1148,7 @@ onMounted(async () => {
   font-variant-numeric: tabular-nums;
 }
 
-.ws-body {
+.sd-ws-body {
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -1150,7 +1156,7 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.participants-split {
+.sd-participants-split {
   display: flex;
   height: 100%;
   min-height: 0;
@@ -1159,7 +1165,7 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.records-pane {
+.sd-records-pane {
   flex: 0 0 268px;
   width: 268px;
   max-width: 268px;
@@ -1167,14 +1173,14 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.detail-pane {
+.sd-detail-pane {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   border-right: none;
 }
 
-.pane-title {
+.sd-pane-title {
   flex: 0 0 auto;
   padding: 0.45rem 0.75rem;
   font-size: var(--sd-font-xs);
@@ -1185,7 +1191,7 @@ onMounted(async () => {
   background: var(--sd-chrome);
 }
 
-.pane-title.is-split {
+.sd-pane-title.is-split {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1205,33 +1211,33 @@ onMounted(async () => {
   color: var(--sd-text);
 }
 
-.pane-count {
+.sd-pane-count {
   font-weight: 400;
   margin-left: 0.25rem;
 }
 
-.pane-scroll {
+.sd-pane-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0.25rem;
 }
 
-.records-scroll {
+.sd-records-scroll {
   padding: 0;
 }
 
-.empty {
+.sd-empty {
   padding: 0.75rem;
   font-size: var(--sd-font-sm);
   color: var(--sd-text-muted);
 }
 
-.empty.is-error {
+.sd-empty.is-error {
   color: var(--sd-error);
 }
 
-.controls {
+.sd-controls {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -1241,7 +1247,7 @@ onMounted(async () => {
   background: var(--sd-chrome);
 }
 
-.rec-filters {
+.sd-rec-filters {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -1251,7 +1257,7 @@ onMounted(async () => {
   background: var(--sd-chrome);
 }
 
-.rec-filter-row {
+.sd-rec-filter-row {
   display: flex;
   gap: 0.35rem;
 }
@@ -1268,13 +1274,13 @@ onMounted(async () => {
   color: var(--sd-text);
 }
 
-.search-wrap {
+.sd-search-wrap {
   position: relative;
   flex: 1;
   min-width: 0;
 }
 
-.search-icon {
+.sd-search-icon {
   position: absolute;
   left: 0.5rem;
   top: 50%;
@@ -1283,7 +1289,7 @@ onMounted(async () => {
   pointer-events: none;
 }
 
-.project-group {
+.sd-project-group {
   background: var(--sd-panel);
   border: 1px solid var(--sd-line);
   border-radius: var(--sd-radius);
@@ -1291,7 +1297,7 @@ onMounted(async () => {
   margin: 0.25rem;
 }
 
-.group-label {
+.sd-group-label {
   padding: 0.25rem 0.4rem 0.15rem;
   font-size: 10px;
   text-transform: uppercase;
@@ -1299,7 +1305,7 @@ onMounted(async () => {
   color: var(--sd-text-muted);
 }
 
-.project-card {
+.sd-project-card {
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -1312,22 +1318,22 @@ onMounted(async () => {
   color: var(--sd-text);
 }
 
-.project-card:hover {
+.sd-project-card:hover {
   background: var(--sd-hover);
 }
 
-.project-card.selected {
+.sd-project-card.selected {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
 }
 
-.project-name {
+.sd-project-name {
   flex: 1;
   min-width: 0;
   font-weight: 500;
 }
 
-.branch-badge {
+.sd-branch-badge {
   flex: 0 0 auto;
   max-width: 45%;
   overflow: hidden;
@@ -1342,7 +1348,7 @@ onMounted(async () => {
   padding: 0.05rem 0.35rem;
 }
 
-.record-count {
+.sd-record-count {
   flex: 0 0 auto;
   font-size: var(--sd-font-xs);
   font-variant-numeric: tabular-nums;
@@ -1351,7 +1357,7 @@ onMounted(async () => {
   text-align: right;
 }
 
-.error-dot {
+.sd-error-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
@@ -1359,7 +1365,7 @@ onMounted(async () => {
   flex: 0 0 auto;
 }
 
-.list-item {
+.sd-list-item {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1375,18 +1381,18 @@ onMounted(async () => {
   transition: background-color 0.1s ease;
 }
 
-.list-item:hover {
+.sd-list-item:hover {
   background: var(--sd-hover);
 }
 
-.list-item.selected {
+.sd-list-item.selected {
   background: var(--sd-selected);
   color: var(--sd-selected-fg);
   box-shadow: inset 3px 0 0 var(--sd-accent);
 }
 
-.rec-row-top,
-.rec-row-id {
+.sd-rec-row-top,
+.sd-rec-row-id {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1395,19 +1401,19 @@ onMounted(async () => {
   min-width: 0;
 }
 
-.rec-row-top {
+.sd-rec-row-top {
   font-size: 10.5px;
   color: var(--sd-text-muted);
 }
 
-.rec-id {
+.sd-rec-id {
   flex: 1 1 0;
   min-width: 0;
   font-size: 11px;
   font-weight: 500;
 }
 
-.rec-time {
+.sd-rec-time {
   flex: 0 0 auto;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -1415,7 +1421,7 @@ onMounted(async () => {
   color: var(--sd-text-muted);
 }
 
-.rec-meta-left {
+.sd-rec-meta-left {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -1423,26 +1429,26 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.rec-channel {
+.sd-rec-channel {
   text-transform: capitalize;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.rec-device {
+.sd-rec-device {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
   white-space: nowrap;
 }
 
-.rec-device.is-mobile {
+.sd-rec-device.is-mobile {
   color: var(--sd-info);
   font-weight: 500;
 }
 
-.rec-meta-right {
+.sd-rec-meta-right {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -1453,11 +1459,11 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-.rec-sep {
+.sd-rec-sep {
   opacity: 0.6;
 }
 
-.rec-row-status {
+.sd-rec-row-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1467,7 +1473,7 @@ onMounted(async () => {
   margin-top: 0.05rem;
 }
 
-.rec-tag {
+.sd-rec-tag {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -1480,31 +1486,31 @@ onMounted(async () => {
   color: var(--sd-text-muted);
 }
 
-.rec-tag.is-done {
+.sd-rec-tag.is-done {
   background: var(--sd-ok-bg);
   color: var(--sd-ok);
 }
 
-.rec-tag.is-in_progress {
+.sd-rec-tag.is-in_progress {
   background: var(--sd-info-bg);
   color: var(--sd-info);
 }
 
-.rec-tag.is-withdrawn {
+.sd-rec-tag.is-withdrawn {
   background: var(--sd-warn-bg);
   color: var(--sd-warn);
 }
 
-.rec-tag.is-error {
+.sd-rec-tag.is-error {
   background: var(--sd-error-bg);
   color: var(--sd-error);
 }
 
-.rec-tag.is-clickable {
+.sd-rec-tag.is-clickable {
   cursor: pointer;
 }
 
-.rec-tag.is-clickable:hover {
+.sd-rec-tag.is-clickable:hover {
   text-decoration: underline;
 }
 </style>

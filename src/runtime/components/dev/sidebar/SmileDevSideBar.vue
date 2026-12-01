@@ -18,12 +18,12 @@ const api = useAPI()
 
 <template>
   <!-- Main sidebar container -->
-  <div class="sidebar-container">
+  <div class="sd-sidebar-container">
     <!-- The current View, always in sight above the tabs -->
     <CurrentViewPanel />
 
     <!-- Tabbed content area -->
-    <div class="sidebar-content">
+    <div class="sd-sidebar-content">
       <Tabs
         v-model="api.store.dev.sideBarTab"
         class="w-full gap-0"
@@ -71,7 +71,7 @@ const api = useAPI()
     </div>
 
     <!-- Footer panels -->
-    <div class="sidebar-footer">
+    <div class="sd-sidebar-footer">
       <div class="border-t border-sd-line">
         <ConfigurationVariablesPanel />
       </div>
@@ -86,19 +86,19 @@ const api = useAPI()
 </template>
 
 <style scoped>
-.sidebar-container {
+.sd-sidebar-container {
   display: flex;
   flex-direction: column;
   height: 100%;
   max-height: 100%;
 }
 
-.sidebar-content {
+.sd-sidebar-content {
   flex: 1;
   overflow-y: auto;
 }
 
-.sidebar-footer {
+.sd-sidebar-footer {
   margin-top: auto;
   background-color: var(--sd-chrome);
 }

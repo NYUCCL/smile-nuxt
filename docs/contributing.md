@@ -92,6 +92,74 @@ on npm: exactly what a new user gets.
 CI runs lint, unit, types and `test:overrides` (`ci.yml`), and the e2e suite and
 `test:starter` (`e2e.yml`) on every push and pull request to `main`.
 
+## Theming the dev tools
+
+All developer tools colors come from two token layers in
+`src/runtime/css/dev-theme.css`, with alternate palettes generated into
+`src/runtime/css/dev-palettes.css`. Both stylesheets are imported through
+`src/runtime/css/main-with-dev.css` and are omitted from participant-only
+production builds (`SMILE_DEV_TOOLS=exclude`).
+
+### Scoping and portals
+
+Dev tools tokens and palette overrides are scoped to `.sd-root` and
+`[data-sd-mode]` containers instead of `:root` or `<html>`. In
+`src/runtime/layouts/development.vue`, `<html>` carries the experiment preview's
+color mode so participant components (and menus they portal to `<body>`) inherit
+the preview's mode without a `MutationObserver`.
+
+- **Dev containers**: Use `useDevTheme()` (`src/runtime/composables/useDevPalette.js`)
+  and bind `:class="mode"` and `v-bind="attrs"` (`data-sd-mode`,
+  `data-sd-palette`) on each `.sd-root` chrome container. The stage behind the
+  preview binds `v-bind="attrs"` without `.sd-root` so it reads `--sd-stage*`
+  tokens without remapping participant shadcn variables or blocking telemetry.
+- **Portaled dev UI**: Reka UI popovers, selects, dropdown menus, tooltips, and
+  sheets render at the end of `<body>`. Wrap dev subtrees in `<DevScope>` (or
+  call `provideDevScope()` from `src/runtime/composables/useDevScope.js`). The
+  portaled UI components call `useDevScope()` to apply `sd-root`, the resolved
+  dev mode class, `data-sd-mode`, and `data-sd-palette` when opened from inside
+  a `DevScope` subtree, and apply nothing when opened from the experiment
+  preview.
+- **Class prefix**: Custom CSS classes defined in dev component `<style>` blocks
+  (and `development.vue` / `presentation.vue`) must start with `sd-` (chained
+  state modifiers such as `.is-*`, `.dark`, `.light`, `.disabled` are allowed).
+  `test/css/dev-colors.test.js` enforces this along with banning raw color
+  literals, Tailwind palette utilities, and non-dev tokens in dev components.
+
+### Adding a palette
+
+1. Add a palette entry to `PALETTES` in `scripts/dev-palettes.js` with `label`,
+   `light`, and `dark` objects. Each mode defines six `neutrals`
+   (`[bg, surface, surface-2, border, fg, fg-muted]`) and eight `hues`
+   (`[blue, teal, green, yellow, orange, red, purple, pink]`). Optional fields:
+   `accent` (hue name for focus/selection accent; defaults to `'blue'`) and
+   `lightReading` (`0`–`1` white mix for the recruitment chooser reading surface
+   in light mode).
+2. Regenerate `src/runtime/css/dev-palettes.css`:
+   ```bash
+   node scripts/dev-palettes.js
+   ```
+   The script keeps each hue's OKLCH hue and chroma and adjusts lightness when
+   needed so text and status tints meet contrast requirements.
+3. Add `{ value: '<name>', label: '<Label>' }` to `DEV_PALETTES` in
+   `src/runtime/composables/useDevPalette.js`.
+4. Run the CSS test suite to verify WCAG AA (4.5:1) text contrast and 3:1
+   non-text control contrast across both modes:
+   ```bash
+   pnpm exec vitest run test/css/contrast.test.js test/css/dev-colors.test.js
+   ```
+
+### Dev token reference
+
+| Layer | Tokens | Purpose |
+| --- | --- | --- |
+| Primitives (`--sd-p-*`) | `bg`, `surface`, `surface-2`, `border`, `fg`, `fg-muted`, `solid`, `stage`, `stage-grid`, `stage-shadow`, `float-shadow`, `reading`, `reading-card`, `reading-line`, `scrim`, `overlay-shadow`, `device-shadow`, `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`, `pink`, `accent`, `done`, `tile-*`, `stripe-1`, `stripe-2`, `stripe-edge` | Set per palette and mode in `dev-theme.css` / `dev-palettes.css`. Do not use directly in components. |
+| Surfaces & text | `--sd-bg`, `--sd-chrome`, `--sd-panel`, `--sd-panel-2`, `--sd-stage`, `--sd-stage-grid`, `--sd-stage-shadow`, `--sd-line`, `--sd-text`, `--sd-text-muted`, `--sd-hover`, `--sd-link`, `--sd-reading-bg`, `--sd-reading-card`, `--sd-reading-line` | Main dev panels, toolbars, rails, borders, links, and reading surfaces. |
+| Selection & controls | `--sd-accent`, `--sd-selected`, `--sd-selected-hover`, `--sd-selected-fg`, `--sd-solid`, `--sd-solid-fg` | Active tabs, selected rows, focus accents, and checked control fills. |
+| Status & logs | `--sd-ok`, `--sd-done`, `--sd-warn`, `--sd-error`, `--sd-info` (plus `-bg` / `-line`), `--sd-log-error`, `--sd-log-warn`, `--sd-log-info` (plus `-bg`) | Status badges, progress meters, alerts, and console log rows. |
+| Data & stepper | `--sd-key`, `--sd-value`, `--sd-string`, `--sd-number`, `--sd-step-label`, `--sd-step-path`, `--sd-step-index`, `--sd-step-leaf`, `--sd-step-home` | Data viewers and the step tree explorer. |
+| Misc chrome & scale | `--sd-bar`, `--sd-handle`, `--sd-handle-hover`, `--sd-spinner`, `--sd-spinner-track`, `--sd-scrollbar-*`, `--sd-local-*`, `--sd-pinned`, `--sd-pinned-fg`, `--sd-tile-*`, `--sd-font-xs`, `--sd-font-sm`, `--sd-font-md`, `--sd-control-h`, `--sd-radius` | Toolbars, resize handles, spinners, scrollbars, local badge, pinned route, recruitment tiles, and compact dev type/control scale. |
+
 ## Technical Figures
 
 We strongly encourage the use of [Figma](https://www.figma.com)/FigJam for

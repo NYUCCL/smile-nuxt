@@ -69,8 +69,8 @@ describe('useViewAPI', () => {
     })
 
     it('the step functions scroll the experiment\'s container to the top unless told not to', () => {
-      document.body.innerHTML = '<div class="device-container"></div>'
-      const el = document.querySelector('.device-container')
+      document.body.innerHTML = '<div class="sd-device-container"></div>'
+      const el = document.querySelector('.sd-device-container')
       api.steps.append([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
       const scrolled = () => {
         const top = el.scrollTop

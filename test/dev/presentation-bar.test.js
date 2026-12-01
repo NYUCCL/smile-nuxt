@@ -206,7 +206,7 @@ describe('SmileDevPresentationView', () => {
     } })
     await flushPromises()
     expect(wrapper.find('[data-testid="my-home"]').text()).toBe('A study of memory')
-    expect(wrapper.find('.loading-container').exists()).toBe(false)
+    expect(wrapper.find('.sd-loading-container').exists()).toBe(false)
   })
 
   it('shows the built-in presentation home when the study has none', async () => {

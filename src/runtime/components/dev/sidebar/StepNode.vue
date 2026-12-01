@@ -69,11 +69,11 @@ const getChildVerticalLines = (verticalLines, index, total) => {
 
 <template>
   <!-- Tree node item -->
-  <li class="tree-node">
+  <li class="sd-tree-node">
     <div
-      class="tree-line"
+      class="sd-tree-line"
       :class="{
-        'node-selected': isNodeSelected(state.path),
+        'sd-node-selected': isNodeSelected(state.path),
       }"
       @click="handleClick"
     >
@@ -81,25 +81,25 @@ const getChildVerticalLines = (verticalLines, index, total) => {
       <span
         v-for="(hasLine, i) in verticalLines"
         :key="i"
-        class="tree-guide"
-        :class="{ 'has-line': hasLine }"
+        class="sd-tree-guide"
+        :class="{ 'is-lined': hasLine }"
       />
       <span
-        class="tree-branch"
+        class="sd-tree-branch"
         :data-branch="getBranchType(index, total, depth)"
       />
       <span
-        class="node-path"
-        :class="{ 'leaf-state': !state.isLeaf }"
+        class="sd-node-path"
+        :class="{ 'sd-leaf-state': !state.isLeaf }"
       >
-        <span class="node-name">{{ state.path }}</span>
+        <span class="sd-node-name">{{ state.path }}</span>
         <Flag
           v-if="state.isFirstLeaf"
-          class="home-icon"
+          class="sd-home-icon"
         />
         <Leaf
           v-else-if="state.isLeaf"
-          class="leaf-icon"
+          class="sd-leaf-icon"
         />
       </span>
     </div>
@@ -107,7 +107,7 @@ const getChildVerticalLines = (verticalLines, index, total) => {
     <!-- Recursive tree nodes, but limit depth -->
     <ul
       v-if="state.rows && state.rows.length > 0 && depth < maxDepth"
-      class="children"
+      class="sd-children"
     >
       <StepNode
         v-for="(childState, childIndex) in state.rows"
@@ -126,14 +126,14 @@ const getChildVerticalLines = (verticalLines, index, total) => {
 </template>
 
 <style scoped>
-.tree-node {
+.sd-tree-node {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 /* A row. The rows touch, so the connectors of one meet those of the next. */
-.tree-line {
+.sd-tree-line {
   --sd-tree-col: 16px; /* one level of the tree */
   --sd-tree-x: 6px; /* where a level's line is, within its column */
   --sd-tree-ink: color-mix(in oklab, var(--sd-text-muted) 55%, transparent);
@@ -146,14 +146,14 @@ const getChildVerticalLines = (verticalLines, index, total) => {
 }
 
 /* An ancestor's column: empty, or its line passing through */
-.tree-guide,
-.tree-branch {
+.sd-tree-guide,
+.sd-tree-branch {
   position: relative;
   flex: none;
   align-self: stretch;
   width: var(--sd-tree-col);
 }
-.tree-guide.has-line::before {
+.sd-tree-guide.is-lined::before {
   content: '';
   position: absolute;
   top: 0;
@@ -163,25 +163,25 @@ const getChildVerticalLines = (verticalLines, index, total) => {
 }
 
 /* The node's own connector, drawn in the same column the guides use */
-.tree-branch::before,
-.tree-branch::after {
+.sd-tree-branch::before,
+.sd-tree-branch::after {
   content: '';
   position: absolute;
   left: var(--sd-tree-x);
 }
 /* joins the line: the line passes, with a stub to the node */
-.tree-branch[data-branch='mid']::before {
+.sd-tree-branch[data-branch='mid']::before {
   top: 0;
   bottom: 0;
   border-left: 1px solid var(--sd-tree-ink);
 }
-.tree-branch[data-branch='mid']::after {
+.sd-tree-branch[data-branch='mid']::after {
   top: 50%;
   right: 0;
   border-top: 1px solid var(--sd-tree-ink);
 }
 /* opens the tree: from the node, down */
-.tree-branch[data-branch='first']::before {
+.sd-tree-branch[data-branch='first']::before {
   top: 50%;
   bottom: 0;
   right: 0;
@@ -190,7 +190,7 @@ const getChildVerticalLines = (verticalLines, index, total) => {
   border-top-left-radius: 4px;
 }
 /* closes a list: from above, to the node */
-.tree-branch[data-branch='last']::before {
+.sd-tree-branch[data-branch='last']::before {
   top: 0;
   bottom: calc(50% - 1px);
   right: 0;
@@ -201,7 +201,7 @@ const getChildVerticalLines = (verticalLines, index, total) => {
 
 /* The node's name and its mark. Hover and selection tint this, not the
    whole row, so they never cover the connectors. */
-.node-path {
+.sd-node-path {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -212,35 +212,35 @@ const getChildVerticalLines = (verticalLines, index, total) => {
   font-weight: 400;
   line-height: 1;
 }
-.tree-line:hover .node-path {
+.sd-tree-line:hover .sd-node-path {
   background-color: var(--sd-hover);
 }
-.node-selected .node-path {
+.sd-node-selected .sd-node-path {
   background-color: var(--sd-selected);
   color: var(--sd-selected-fg);
 }
-.node-selected:hover .node-path {
+.sd-node-selected:hover .sd-node-path {
   background-color: var(--sd-selected-hover);
 }
 
 /* A block (not a step) is quieter */
-.leaf-state .node-name {
+.sd-leaf-state .sd-node-name {
   opacity: 0.5;
 }
 
-.node-path svg {
+.sd-node-path svg {
   flex: none;
   width: 12px;
   height: 12px;
 }
-.leaf-icon {
+.sd-leaf-icon {
   color: var(--sd-step-leaf);
 }
-.home-icon {
+.sd-home-icon {
   color: var(--sd-step-home);
 }
 
-.children {
+.sd-children {
   margin: 0;
   padding: 0;
   list-style: none;

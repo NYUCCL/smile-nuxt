@@ -12,6 +12,9 @@ import { computed, onMounted, ref } from 'vue'
 import { CircleCheck, CircleAlert, ShieldAlert, Info, RotateCw, Search, SlidersHorizontal } from 'lucide-vue-next'
 import BuildConfigSetting from './BuildConfigSetting.vue'
 import DevModeLabel from '../navbar/DevModeLabel.vue'
+import { useDevTheme } from '../../../composables/useDevPalette'
+
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 
 const data = ref(null)
 const error = ref(null)
@@ -92,11 +95,13 @@ function showSetting(key) {
 
 <template>
   <div
-    class="sd-root build-config bg-sd-bg text-sd-text"
+    class="sd-root sd-build-config bg-sd-bg text-sd-text"
+    :class="devMode"
+    v-bind="devThemeAttrs"
     data-testid="build-config"
   >
     <!-- Top bar: same layout as developer and presentation mode's -->
-    <nav class="bc-bar flex items-center justify-between gap-4 w-full border-b border-sd-line h-9 px-3 text-xs flex-none">
+    <nav class="sd-bc-bar flex items-center justify-between gap-4 w-full border-b border-sd-line h-9 px-3 text-xs flex-none">
       <div class="flex items-center gap-2 min-w-0">
         <DevModeLabel
           :icon="SlidersHorizontal"
@@ -107,19 +112,19 @@ function showSetting(key) {
       <div class="flex items-center gap-2 flex-shrink-0">
         <span
           v-if="data"
-          class="bc-counts"
+          class="sd-bc-counts"
         >
           <span
             v-if="counts.risk"
-            class="bc-count is-risk"
+            class="sd-bc-count is-risk"
           >{{ counts.risk }} risk</span>
           <span
             v-if="counts.check"
-            class="bc-count is-check"
+            class="sd-bc-count is-check"
           >{{ counts.check }} to check</span>
           <span
             v-if="!counts.risk && !counts.check"
-            class="bc-count is-ok"
+            class="sd-bc-count is-ok"
           >all OK</span>
         </span>
         <div class="sd-toolbar-rule" />
@@ -138,54 +143,54 @@ function showSetting(key) {
 
     <p
       v-if="error"
-      class="bc-error"
+      class="sd-bc-error"
       role="alert"
     >
       {{ error }}
     </p>
 
     <!-- Title, and where settings live -->
-    <header class="bc-head">
-      <h1 class="bc-title">
+    <header class="sd-bc-head">
+      <h1 class="sd-bc-title">
         Build & deploy settings
       </h1>
-      <p class="bc-sub">
+      <p class="sd-bc-sub">
         Read-only. Click any line to see why, and where to change it.
       </p>
       <div
         v-if="data"
-        class="bc-sources"
+        class="sd-bc-sources"
         data-testid="sources"
       >
-        <span class="bc-sources-label">Settings come from</span>
+        <span class="sd-bc-sources-label">Settings come from</span>
         <span
           v-for="[name, f] in envFiles"
           :key="name"
-          class="bc-source"
+          class="sd-bc-source"
           :title="name === '.env.git.local' ? 'Written by SMILE from git on each dev start' : f.tracked ? 'Committed to git: deploys build with it' : 'Not in git: only this machine sees it'"
         >
           <span class="sd-mono">{{ name }}</span>
-          <span class="bc-from">{{ name === '.env.git.local' ? 'generated' : f.tracked ? 'deploys' : 'this machine' }}</span>
+          <span class="sd-bc-from">{{ name === '.env.git.local' ? 'generated' : f.tracked ? 'deploys' : 'this machine' }}</span>
         </span>
         <span
           v-if="!envFiles.length"
-          class="bc-from"
+          class="sd-bc-from"
         >no env files (all defaults)</span>
         <span
-          class="bc-source"
+          class="sd-bc-source"
           title="On a deploy, Vercel > Settings > Environment Variables add to the tracked files and win. GitHub Actions' deploy secrets (VERCEL_TOKEN, SLACK_WEBHOOK_URL, MAIL_*) live on GitHub. This page can't see either."
         >
           <span>Vercel</span>
-          <span class="bc-from">{{ data.vercelLinked ? 'linked · its variables win on deploys' : 'not linked: pnpm smile:setup-deploy' }}</span>
+          <span class="sd-bc-from">{{ data.vercelLinked ? 'linked · its variables win on deploys' : 'not linked: pnpm smile:setup-deploy' }}</span>
         </span>
       </div>
     </header>
 
     <div
       v-if="data"
-      class="bc-cols"
+      class="sd-bc-cols"
     >
-      <div class="bc-col">
+      <div class="sd-bc-col">
         <!-- What a deploy will do -->
         <section aria-labelledby="bc-deploy">
           <h2
@@ -194,40 +199,40 @@ function showSetting(key) {
           >
             <span>When you deploy</span>
           </h2>
-          <ul class="bc-summary">
+          <ul class="sd-bc-summary">
             <li
               v-for="line in data.summary"
               :key="line.id"
               :data-testid="`deploy-${line.id}`"
             >
               <details
-                class="bc-line"
+                class="sd-bc-line"
                 :class="`is-${line.status}`"
               >
-                <summary class="bc-line-head">
+                <summary class="sd-bc-line-head">
                   <component
                     :is="statusIcon[line.status]"
-                    class="bc-icon"
+                    class="sd-bc-icon"
                     :aria-label="statusLabel[line.status]"
                   />
-                  <span class="bc-q">{{ line.question }}</span>
-                  <span class="bc-a">{{ line.answer }}</span>
+                  <span class="sd-bc-q">{{ line.question }}</span>
+                  <span class="sd-bc-a">{{ line.answer }}</span>
                 </summary>
-                <div class="bc-line-body">
+                <div class="sd-bc-line-body">
                   <p class="sd-help">
                     {{ line.explanation }}
                   </p>
                   <p
                     v-if="line.recommendation"
-                    class="bc-rec"
+                    class="sd-bc-rec"
                   >
-                    <span class="bc-rec-label">Recommended:</span> {{ line.recommendation }}
+                    <span class="sd-bc-rec-label">Recommended:</span> {{ line.recommendation }}
                   </p>
-                  <div class="bc-keys">
+                  <div class="sd-bc-keys">
                     <button
                       v-for="k in line.keys"
                       :key="k"
-                      class="bc-key sd-mono"
+                      class="sd-bc-key sd-mono"
                       @click="showSetting(k)"
                     >
                       {{ k }}
@@ -249,37 +254,37 @@ function showSetting(key) {
             class="sd-section"
           >
             <span>Also worth a look</span>
-            <span class="bc-counts">{{ data.findings.length }}</span>
+            <span class="sd-bc-counts">{{ data.findings.length }}</span>
           </h2>
-          <ul class="bc-summary">
+          <ul class="sd-bc-summary">
             <li
               v-for="f in data.findings"
               :key="f.id"
               data-testid="finding"
             >
               <details
-                class="bc-line"
+                class="sd-bc-line"
                 :class="`is-${f.level}`"
               >
-                <summary class="bc-line-head">
+                <summary class="sd-bc-line-head">
                   <component
                     :is="levelIcon[f.level]"
-                    class="bc-icon"
+                    class="sd-bc-icon"
                   />
-                  <span class="bc-a">{{ f.message }}</span>
+                  <span class="sd-bc-a">{{ f.message }}</span>
                 </summary>
-                <div class="bc-line-body">
+                <div class="sd-bc-line-body">
                   <p
                     v-if="f.fix"
                     class="sd-help"
                   >
                     {{ f.fix }}
                   </p>
-                  <div class="bc-keys">
+                  <div class="sd-bc-keys">
                     <button
                       v-for="k in f.keys"
                       :key="k"
-                      class="bc-key sd-mono"
+                      class="sd-bc-key sd-mono"
                       @click="showSetting(k)"
                     >
                       {{ k }}
@@ -292,16 +297,16 @@ function showSetting(key) {
         </section>
       </div>
       <section
-        class="bc-col"
+        class="sd-bc-col"
         aria-labelledby="bc-all"
         data-testid="all-settings"
       >
         <h2
           id="bc-all"
-          class="sd-section bc-sticky"
+          class="sd-section sd-bc-sticky"
         >
-          <span>All settings <span class="bc-counts">{{ data.settings.length }}</span></span>
-          <label class="bc-filter">
+          <span>All settings <span class="sd-bc-counts">{{ data.settings.length }}</span></span>
+          <label class="sd-bc-filter">
             <Search class="size-3" />
             <input
               v-model="filter"
@@ -316,7 +321,7 @@ function showSetting(key) {
           :key="g.id"
           class="bc-subgroup"
         >
-          <h3 class="bc-subgroup-title">
+          <h3 class="sd-bc-subgroup-title">
             {{ g.title }}
           </h3>
           <BuildConfigSetting
@@ -327,7 +332,7 @@ function showSetting(key) {
         </div>
         <p
           v-if="!groups.length"
-          class="sd-help bc-pad"
+          class="sd-help sd-bc-pad"
         >
           No setting matches "{{ filter }}".
         </p>
@@ -336,7 +341,7 @@ function showSetting(key) {
 
     <p
       v-else-if="loading"
-      class="sd-help bc-pad"
+      class="sd-help sd-bc-pad"
     >
       Reading the project's settings…
     </p>
@@ -345,11 +350,11 @@ function showSetting(key) {
 
 <style scoped>
 /* The top bar: the same grey as developer and presentation mode's */
-.bc-bar {
+.sd-bc-bar {
   background-color: var(--sd-bar);
 }
 
-.build-config {
+.sd-build-config {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -357,41 +362,41 @@ function showSetting(key) {
   font-size: var(--sd-font-sm);
 }
 
-.bc-cols {
+.sd-bc-cols {
   display: flex;
   flex-direction: column;
 }
 
 @media (min-width: 1100px) {
-  .build-config {
+  .sd-build-config {
     overflow: hidden;
   }
-  .bc-cols {
+  .sd-bc-cols {
     flex: 1;
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
-  .bc-col {
+  .sd-bc-col {
     overflow-y: auto;
     min-height: 0;
   }
-  .bc-col + .bc-col {
+  .sd-bc-col + .sd-bc-col {
     border-left: 1px solid var(--sd-line);
   }
 }
 
-.bc-sticky {
+.sd-bc-sticky {
   position: sticky;
   top: 0;
   z-index: 1;
 }
 
-.bc-pad {
+.sd-bc-pad {
   padding: 8px 12px;
 }
 
-.bc-error {
+.sd-bc-error {
   margin: 0 12px 12px;
   padding: 8px 10px;
   border: 1px solid var(--sd-error-line);
@@ -400,7 +405,7 @@ function showSetting(key) {
   color: var(--sd-error);
 }
 
-.bc-counts {
+.sd-bc-counts {
   display: inline-flex;
   gap: 8px;
   font-weight: 400;
@@ -408,34 +413,34 @@ function showSetting(key) {
   letter-spacing: 0;
 }
 
-.bc-count {
+.sd-bc-count {
   padding: 0 6px;
   border-radius: 4px;
   line-height: 18px;
 }
-.bc-count.is-risk {
+.sd-bc-count.is-risk {
   background: var(--sd-error-bg);
   color: var(--sd-error);
 }
-.bc-count.is-check {
+.sd-bc-count.is-check {
   background: var(--sd-warn-bg);
   color: var(--sd-warn);
 }
-.bc-count.is-ok {
+.sd-bc-count.is-ok {
   color: var(--sd-ok);
 }
 
-.bc-summary {
+.sd-bc-summary {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.bc-line {
+.sd-bc-line {
   border-bottom: 1px solid var(--sd-line);
 }
 
-.bc-line-head {
+.sd-bc-line-head {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
@@ -444,109 +449,109 @@ function showSetting(key) {
   cursor: pointer;
   list-style: none;
 }
-.bc-line-head::-webkit-details-marker {
+.sd-bc-line-head::-webkit-details-marker {
   display: none;
 }
-.bc-line-head:hover {
+.sd-bc-line-head:hover {
   background: var(--sd-hover);
 }
 
-.bc-icon {
+.sd-bc-icon {
   flex: none;
   width: 16px;
   height: 16px;
   margin-top: 1px;
 }
 
-.is-ok .bc-icon {
+.is-ok .sd-bc-icon {
   color: var(--sd-ok);
 }
-.is-check .bc-icon,
-.is-warn .bc-icon {
+.is-check .sd-bc-icon,
+.is-warn .sd-bc-icon {
   color: var(--sd-warn);
 }
-.is-risk .bc-icon,
-.is-error .bc-icon {
+.is-risk .sd-bc-icon,
+.is-error .sd-bc-icon {
   color: var(--sd-error);
 }
-.is-info .bc-icon {
+.is-info .sd-bc-icon {
   color: var(--sd-info);
 }
-.is-risk > .bc-line-head,
-.is-error > .bc-line-head {
+.is-risk > .sd-bc-line-head,
+.is-error > .sd-bc-line-head {
   background: var(--sd-error-bg);
 }
 
-.bc-line-body {
+.sd-bc-line-body {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 2px 12px 10px 36px;
 }
 
-.bc-q {
+.sd-bc-q {
   grid-column: 2;
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
 }
 
-.bc-q + .bc-a {
+.sd-bc-q + .sd-bc-a {
   grid-column: 2;
 }
 
-.bc-a {
+.sd-bc-a {
   font-weight: 500;
 }
 
-.bc-line-head > .bc-icon {
+.sd-bc-line-head > .sd-bc-icon {
   grid-row: 1 / span 2;
 }
 
-.bc-rec {
+.sd-bc-rec {
   line-height: 1.45;
 }
 
-.bc-rec-label {
+.sd-bc-rec-label {
   font-weight: 600;
 }
 
-.bc-keys {
+.sd-bc-keys {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 2px;
 }
 
-.bc-key {
+.sd-bc-key {
   padding: 1px 6px;
   border: 1px solid var(--sd-line);
   border-radius: 4px;
   color: var(--sd-key);
   background: var(--sd-panel);
 }
-.bc-key:hover {
+.sd-bc-key:hover {
   background: var(--sd-hover);
 }
 
-.bc-head {
+.sd-bc-head {
   flex: none;
   padding: 14px 12px 10px;
   border-bottom: 1px solid var(--sd-line);
   background: var(--sd-bg);
 }
 
-.bc-title {
+.sd-bc-title {
   font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
 }
 
-.bc-sub {
+.sd-bc-sub {
   margin-top: 2px;
   color: var(--sd-text-muted);
 }
 
-.bc-sources {
+.sd-bc-sources {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -554,11 +559,11 @@ function showSetting(key) {
   margin-top: 10px;
 }
 
-.bc-sources-label {
+.sd-bc-sources-label {
   color: var(--sd-text-muted);
 }
 
-.bc-source {
+.sd-bc-source {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
@@ -569,12 +574,12 @@ function showSetting(key) {
   cursor: help;
 }
 
-.bc-from {
+.sd-bc-from {
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
 }
 
-.bc-filter {
+.sd-bc-filter {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -586,28 +591,28 @@ function showSetting(key) {
   text-transform: none;
 }
 
-.bc-filter input {
+.sd-bc-filter input {
   width: 140px;
   background: transparent;
   outline: none;
   color: var(--sd-text);
 }
 
-.bc-group {
+.sd-bc-group {
   border-bottom: 1px solid var(--sd-line);
 }
 
-.bc-group-title {
+.sd-bc-group-title {
   cursor: pointer;
   padding: 8px 12px;
   font-weight: 600;
   font-size: var(--sd-font-sm);
 }
-.bc-group-title:hover {
+.sd-bc-group-title:hover {
   background: var(--sd-hover);
 }
 
-.bc-subgroup-title {
+.sd-bc-subgroup-title {
   padding: 10px 12px 4px;
   font-size: var(--sd-font-xs);
   font-weight: 600;

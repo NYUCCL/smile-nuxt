@@ -39,8 +39,8 @@ describe.each([['light', lightParticipant], ['dark', darkParticipant]])('partici
 })
 
 const dev = readCss('src/runtime/css/dev-theme.css')
-const lightDev = tokensIn(dev, s => s.includes(':root') || s.includes('.light'))
-const darkDev = { ...lightDev, ...tokensIn(dev, s => s.length === 1 && s[0] === '.dark') }
+const lightDev = tokensIn(dev, s => s.includes('.sd-root') || s.includes('.sd-root.light'))
+const darkDev = { ...lightDev, ...tokensIn(dev, s => s.includes('.sd-root.dark') && !s.includes('.sd-root.light')) }
 
 const DEV_SURFACES = ['sd-bg', 'sd-panel', 'sd-hover', 'sd-selected']
 const DEV_PAIRS = [
@@ -76,8 +76,8 @@ const palettesCss = readCss('src/runtime/css/dev-palettes.css')
 const paletteNames = [...new Set([...palettesCss.matchAll(/data-sd-palette='([\w-]+)'/g)].map(m => m[1]))]
 const devThemes = [['default light', lightDev], ['default dark', darkDev]]
 for (const name of paletteNames) {
-  devThemes.push([`${name} light`, { ...lightDev, ...tokensIn(palettesCss, s => s.includes(`[data-sd-palette='${name}'].light`)) }])
-  devThemes.push([`${name} dark`, { ...darkDev, ...tokensIn(palettesCss, s => s.includes(`[data-sd-palette='${name}'].dark`)) }])
+  devThemes.push([`${name} light`, { ...lightDev, ...tokensIn(palettesCss, s => s.includes(`.sd-root[data-sd-palette='${name}'].light`)) }])
+  devThemes.push([`${name} dark`, { ...darkDev, ...tokensIn(palettesCss, s => s.includes(`.sd-root[data-sd-palette='${name}'].dark`)) }])
 }
 
 it('the palettes file defines palettes', () => {

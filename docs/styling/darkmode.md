@@ -69,20 +69,31 @@ your specific use case:
 
 ## Developer Tools
 
-The developer mode tools have a separate dark mode configuration. The
-experiment preview starts in your experiment's own setting; picking a mode in
-the dev tools changes only the preview (and is remembered in your browser), not
-what participants get. You can toggle
-dark mode for the developer tools irrespective of what you choose for the
-experiment itself. This allows you to use dark mode for development while
-keeping your experiment in light mode, or vice versa.
+The developer tools have their own theme settings, separate from the experiment:
 
-The dark mode button on the sidebar (lower left corner) sets the theme of the
-developer tools themselves. It starts on your system setting and cycles
-system → light → dark. The sidebar on the right has a dropdown for
-configuring the dark mode for the experiment. In addition, the developer tools
-have a dark mode button in the top toolbar (upper right corner).
+- **Experiment preview mode**: The experiment preview starts in your experiment's
+  configured `colorMode`. You can override the preview using the color mode
+  button in the top toolbar or the dropdown in the right sidebar. That override
+  affects only your local preview, not what participants see.
+- **Dev tools mode**: The theme button at the bottom of the left app menu rail
+  sets the mode for the developer tools themselves (`system`, `light`, or
+  `dark`; defaults to `system`). It cycles `system` → `light` → `dark`, and you
+  can also choose it in the Settings popover (gear icon on the left rail).
+- **Dev tools palette**: Open the Settings popover (or run the palette command
+  in the `:` command palette on the dev server) to pick from seven color
+  palettes for the developer tools: **Smile** (default), **GitHub**, **Nord**,
+  **Solarized**, **Catppuccin**, **Everforest**, and **London**. Each palette
+  supports both light and dark modes.
 
-In presentation mode, the dark mode button in the top toolbar (upper right
-corner) will toggle the dark mode for the presentation mode. Like the sidebar
-button, these cycle system → light → dark.
+Both the dev tools mode (`globalColorMode`), the palette (`devPalette`), and any
+preview override (`experimentColorMode`) are stored in `store.dev` and saved in
+your browser's dev cookie across reloads.
+
+The dev tools' mode and palette are scoped to dev UI containers (`.sd-root`)
+rather than `<html>`, so they do not alter the experiment preview's colors or
+`dark:` styles. In participant-only production builds (`SMILE_DEV_TOOLS=exclude`),
+the dev theme stylesheets are not included in the participant bundle.
+
+In standalone presentation mode (`/presentation/`), the dark mode button in the
+top toolbar toggles light, dark, and system mode for both the toolbar and the
+presented page.

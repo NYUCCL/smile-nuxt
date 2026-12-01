@@ -91,8 +91,8 @@ test.describe('Command palette', () => {
     await openPalette(page)
     await page.keyboard.type('random')
     await page.keyboard.press('Enter')
-    await expect(page.locator('.sidebar')).toBeVisible()
-    await expect(page.locator('.sidebar [role="tab"][data-state="active"]')).toContainText('Random')
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar [role="tab"][data-state="active"]')).toContainText('Random')
   })
 
   test('side lists its tabs, and side st opens Steps', async ({ page }) => {
@@ -104,7 +104,7 @@ test.describe('Command palette', () => {
     await page.keyboard.type(' st')
     await expect(rows.first()).toHaveAttribute('data-command', 'side steps')
     await page.keyboard.press('Enter')
-    await expect(page.locator('.sidebar [role="tab"][data-state="active"]')).toContainText('Steps')
+    await expect(page.locator('.sd-sidebar [role="tab"][data-state="active"]')).toContainText('Steps')
   })
 
   test('/words searches the docs and opens the result', async ({ page }) => {
@@ -115,7 +115,7 @@ test.describe('Command palette', () => {
     await page.keyboard.press('Enter')
     await expect(palette(page)).toBeHidden()
     await expect.poll(() => mainView(page)).toBe('docs')
-    await expect(page.locator('.docs-view h1').first()).toContainText('Autofill')
+    await expect(page.locator('.sd-docs-view h1').first()).toContainText('Autofill')
   })
 
   test('/words opens the result while Docs mode is already open', async ({ page }) => {
@@ -123,7 +123,7 @@ test.describe('Command palette', () => {
     await page.keyboard.type('/autofill')
     await expect(palette(page).locator('[role="option"]').first()).toContainText('Autofill')
     await page.keyboard.press('Enter')
-    const title = page.locator('.docs-view h1').first()
+    const title = page.locator('.sd-docs-view h1').first()
     await expect(title).toContainText('Autofill')
     await expect(palette(page)).toBeHidden() // it fades out
 
@@ -147,8 +147,8 @@ test.describe('Command palette', () => {
     await page.keyboard.type('side')
     await page.keyboard.press('Enter')
     await expect(palette(page)).toBeHidden()
-    await expect(page.locator('.sidebar')).toBeVisible()
-    await expect(page.locator('.notification')).toHaveCount(0)
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
+    await expect(page.locator('.sd-notification')).toHaveCount(0)
   })
 
   test('vim keys: Ctrl-j/k, then normal mode j/k/gg/G and q', async ({ page }) => {

@@ -43,7 +43,7 @@ test.describe('Dev mode', () => {
   // ─── Sidebar Toggle ───────────────────────────────────────────────
 
   test('sidebar is hidden by default', async ({ page }) => {
-    await expect(page.locator('.sidebar')).not.toBeVisible()
+    await expect(page.locator('.sd-sidebar')).not.toBeVisible()
   })
 
   test('clicking sidebar button toggles sidebar visibility', async ({ page }) => {
@@ -51,19 +51,19 @@ test.describe('Dev mode', () => {
     // It has an SVG with a vertical line (path d="M15 3v18")
     const sidebarBtn = page.locator('svg path[d="M15 3v18"]').locator('..')
     await sidebarBtn.click()
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
     // Click again to hide
     await sidebarBtn.click()
-    await expect(page.locator('.sidebar')).not.toBeVisible()
+    await expect(page.locator('.sd-sidebar')).not.toBeVisible()
   })
 
   test('Ctrl+1 toggles sidebar', async ({ page }) => {
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).not.toBeVisible()
+    await expect(page.locator('.sd-sidebar')).not.toBeVisible()
   })
 
   // ─── Sidebar Tabs ─────────────────────────────────────────────────
@@ -71,9 +71,9 @@ test.describe('Dev mode', () => {
   test('sidebar shows Steps, Random, Info tabs', async ({ page }) => {
     // Open sidebar
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
-    const sidebar = page.locator('.sidebar')
+    const sidebar = page.locator('.sd-sidebar')
     await expect(sidebar.getByRole('tab', { name: 'Steps' })).toBeVisible()
     await expect(sidebar.getByRole('tab', { name: 'Random' })).toBeVisible()
     await expect(sidebar.getByRole('tab', { name: 'Info' })).toBeVisible()
@@ -81,9 +81,9 @@ test.describe('Dev mode', () => {
 
   test('clicking sidebar tabs switches content', async ({ page }) => {
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
-    const sidebar = page.locator('.sidebar')
+    const sidebar = page.locator('.sd-sidebar')
 
     // Steps tab is active by default
     const stepsTab = sidebar.getByRole('tab', { name: 'Steps' })
@@ -101,9 +101,9 @@ test.describe('Dev mode', () => {
   test('Ctrl+2 cycles through sidebar tabs', async ({ page }) => {
     // Open sidebar first
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
-    const sidebar = page.locator('.sidebar')
+    const sidebar = page.locator('.sd-sidebar')
 
     // Default is steps
     await expect(sidebar.getByRole('tab', { name: 'Steps' })).toHaveAttribute('data-state', 'active')
@@ -124,7 +124,7 @@ test.describe('Dev mode', () => {
   // ─── Console Toggle ───────────────────────────────────────────────
 
   test('console is hidden by default', async ({ page }) => {
-    await expect(page.locator('.console')).not.toBeVisible()
+    await expect(page.locator('.sd-console')).not.toBeVisible()
   })
 
   test('clicking console button toggles console visibility', async ({ page }) => {
@@ -132,18 +132,18 @@ test.describe('Dev mode', () => {
     // It has an SVG with a horizontal line (path d="M3 15h18")
     const consoleBtn = page.locator('svg path[d="M3 15h18"]').locator('..')
     await consoleBtn.click()
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     await consoleBtn.click()
-    await expect(page.locator('.console')).not.toBeVisible()
+    await expect(page.locator('.sd-console')).not.toBeVisible()
   })
 
   test('Ctrl+` toggles console', async ({ page }) => {
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).not.toBeVisible()
+    await expect(page.locator('.sd-console')).not.toBeVisible()
   })
 
   // ─── Console Tabs ─────────────────────────────────────────────────
@@ -151,10 +151,10 @@ test.describe('Dev mode', () => {
   test('console shows five tab buttons (browse, log, config, browser, telemetry)', async ({ page }) => {
     // Open console
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     // The console's rail has 5 tab buttons + 1 hide button
-    const sidebar = page.locator('.console .sd-rail')
+    const sidebar = page.locator('.sd-console .sd-rail')
     const buttons = sidebar.getByRole('button')
     await expect(buttons).toHaveCount(6) // browse, log, config, browser, telemetry, hide
   })
@@ -162,7 +162,7 @@ test.describe('Dev mode', () => {
   test('Ctrl+3 cycles through console tabs', async ({ page }) => {
     // Open console first
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     // Cycle through tabs (a success shows no toast: the tab changes)
     await page.keyboard.press('Control+3')
@@ -183,21 +183,21 @@ test.describe('Dev mode', () => {
 
   test('console hide button closes the console', async ({ page }) => {
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     // The hide button is the bottom button in the console's left sidebar (ChevronDown icon)
-    const sidebar = page.locator('.console .sd-rail')
+    const sidebar = page.locator('.sd-console .sd-rail')
     const buttons = sidebar.getByRole('button')
     await buttons.last().click()
-    await expect(page.locator('.console')).not.toBeVisible()
+    await expect(page.locator('.sd-console')).not.toBeVisible()
   })
 
   // ─── Fullscreen Toggle ────────────────────────────────────────────
 
   test('starts in responsive (non-fullscreen) mode with device container', async ({ page }) => {
     // In responsive mode, the device container wrapper with grid background should be visible
-    await expect(page.locator('.device-container-wrapper')).toBeVisible()
-    await expect(page.locator('.fullscreen-container')).not.toBeVisible()
+    await expect(page.locator('.sd-device-container-wrapper')).toBeVisible()
+    await expect(page.locator('.sd-fullscreen-container')).not.toBeVisible()
   })
 
   test('fullscreen button toggles between responsive and fullscreen mode', async ({ page }) => {
@@ -207,34 +207,34 @@ test.describe('Dev mode', () => {
     await fullscreenBtn.click()
 
     // Should now show fullscreen container
-    await expect(page.locator('.fullscreen-container')).toBeVisible()
-    await expect(page.locator('.device-container-wrapper')).not.toBeVisible()
+    await expect(page.locator('.sd-fullscreen-container')).toBeVisible()
+    await expect(page.locator('.sd-device-container-wrapper')).not.toBeVisible()
 
     // The button should now have Minimize icon; click to go back
     const minimizeBtn = page.locator('nav').getByRole('button').filter({ has: page.locator('svg.lucide-minimize') })
     await minimizeBtn.click()
 
-    await expect(page.locator('.device-container-wrapper')).toBeVisible()
-    await expect(page.locator('.fullscreen-container')).not.toBeVisible()
+    await expect(page.locator('.sd-device-container-wrapper')).toBeVisible()
+    await expect(page.locator('.sd-fullscreen-container')).not.toBeVisible()
   })
 
   // ─── Device Container ─────────────────────────────────────────────
 
   test('device container shows dimensions', async ({ page }) => {
     // The device-dimensions element shows "width x height"
-    const dims = page.locator('.device-dimensions')
+    const dims = page.locator('.sd-device-dimensions')
     await expect(dims).toBeVisible()
     await expect(dims).toContainText('x')
   })
 
   test('rotate button swaps device dimensions', async ({ page }) => {
-    const dims = page.locator('.device-dimensions')
+    const dims = page.locator('.sd-device-dimensions')
     const initialText = await dims.textContent()
     // Parse initial dimensions
     const [w, h] = initialText!.split('x').map(s => s.trim())
 
     // Click rotate button (RotateCcwSquare icon)
-    const rotateBtn = page.locator('.device-controls').getByRole('button').filter({ has: page.locator('svg.lucide-rotate-ccw-square') })
+    const rotateBtn = page.locator('.sd-device-controls').getByRole('button').filter({ has: page.locator('svg.lucide-rotate-ccw-square') })
     await rotateBtn.click()
 
     // Dimensions should be swapped
@@ -245,7 +245,7 @@ test.describe('Dev mode', () => {
 
   test('color mode button in device controls cycles through modes', async ({ page }) => {
     // The color mode button is inside device-controls, with Moon/Sun/SunMoon icon
-    const deviceControls = page.locator('.device-controls')
+    const deviceControls = page.locator('.sd-device-controls')
 
     // Initially should have one of the color mode icons
     // Click it to cycle: light -> dark -> auto -> light
@@ -268,7 +268,7 @@ test.describe('Dev mode', () => {
     // Enter fullscreen
     const fullscreenBtn = nav.getByRole('button').filter({ has: page.locator('svg.lucide-maximize') })
     await fullscreenBtn.click()
-    await expect(page.locator('.fullscreen-container')).toBeVisible()
+    await expect(page.locator('.sd-fullscreen-container')).toBeVisible()
 
     // Now color mode button should appear in navbar (it's conditionally rendered)
     // The ColorModeButton in the navbar is only shown when isFullscreen=true
@@ -281,7 +281,7 @@ test.describe('Dev mode', () => {
   // ─── Dark Mode Class Application ──────────────────────────────────
 
   test('dark mode applies dark class to device wrapper', async ({ page }) => {
-    const deviceControls = page.locator('.device-controls')
+    const deviceControls = page.locator('.sd-device-controls')
     const colorBtn = deviceControls.getByRole('button').filter({
       has: page.locator('svg.lucide-moon, svg.lucide-sun, svg.lucide-sun-moon'),
     })
@@ -291,14 +291,14 @@ test.describe('Dev mode', () => {
     for (let i = 0; i < 3; i++) {
       await colorBtn.click()
       await page.waitForTimeout(200)
-      const classes = await page.locator('.device-wrapper').getAttribute('class') || ''
+      const classes = await page.locator('.sd-device-wrapper').getAttribute('class') || ''
       if (classes.includes('dark')) {
         expect(classes).toContain('dark')
         return
       }
     }
     // If we cycled through all 3 and never saw dark, fail
-    expect(await page.locator('.device-wrapper').getAttribute('class')).toContain('dark')
+    expect(await page.locator('.sd-device-wrapper').getAttribute('class')).toContain('dark')
   })
 
   // ─── Stepper Info ──────────────────────────────────────────────────
@@ -319,10 +319,10 @@ test.describe('Dev mode', () => {
   test('steps tab in sidebar shows step explorer content', async ({ page }) => {
     // Open sidebar
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
     // Steps tab should be active by default and show step explorer content
-    const sidebar = page.locator('.sidebar')
+    const sidebar = page.locator('.sd-sidebar')
     await expect(sidebar.getByRole('tab', { name: 'Steps' })).toHaveAttribute('data-state', 'active')
 
     // The active step explorer panel should have some content
@@ -334,10 +334,10 @@ test.describe('Dev mode', () => {
 
   test('sidebar shows footer panels (config, progress, study info)', async ({ page }) => {
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
     // The sidebar footer should be present
-    const footer = page.locator('.sidebar-footer')
+    const footer = page.locator('.sd-sidebar-footer')
     await expect(footer).toBeVisible()
   })
 
@@ -346,7 +346,7 @@ test.describe('Dev mode', () => {
   test('a shortcut that works shows no notification', async ({ page }) => {
     // Only failures get a toast; Ctrl+1's result is the sidebar itself
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
     await expect(page.getByText('Showing Sidebar')).toHaveCount(0)
   })
 
@@ -365,14 +365,14 @@ test.describe('Dev mode', () => {
 
   test('sidebar and console can be open simultaneously', async ({ page }) => {
     await page.keyboard.press('Control+1')
-    await expect(page.locator('.sidebar')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
 
     await page.keyboard.press('Control+`')
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
 
     // Both should still be visible
-    await expect(page.locator('.sidebar')).toBeVisible()
-    await expect(page.locator('.console')).toBeVisible()
+    await expect(page.locator('.sd-sidebar')).toBeVisible()
+    await expect(page.locator('.sd-console')).toBeVisible()
   })
 
   // ─── Navigation ────────────────────────────────────────────────────

@@ -65,32 +65,32 @@ const isSinglePrimitive = (value) => {
 
 <template>
   <!-- Main data viewer container -->
-  <div class="data-path-viewer">
+  <div class="sd-data-path-viewer">
     <!-- Render expandable objects/arrays -->
     <template v-if="isExpandable(data)">
       <div
         v-for="(value, key) in data"
         :key="key"
-        class="data-node"
+        class="sd-data-node"
       >
         <!-- Render primitive values directly -->
         <template v-if="isSinglePrimitive(value)">
-          <div class="node-content">
-            <span class="key">{{ key }}:</span>
-            <span class="primitive-value">{{ formatValue(value) }}</span>
+          <div class="sd-node-content">
+            <span class="sd-key">{{ key }}:</span>
+            <span class="sd-primitive-value">{{ formatValue(value) }}</span>
           </div>
         </template>
         <!-- Render expandable objects/arrays with toggle functionality -->
         <template v-else>
           <div
-            class="node-content"
+            class="sd-node-content"
             @click="toggleNode(key)"
           >
-            <span class="expand-icon">{{ expandedNodes.has(key) ? '▼' : '▶' }}</span>
-            <span class="key">{{ key }}:</span>
+            <span class="sd-expand-icon">{{ expandedNodes.has(key) ? '▼' : '▶' }}</span>
+            <span class="sd-key">{{ key }}:</span>
             <span
               v-if="!expandedNodes.has(key)"
-              class="preview"
+              class="sd-preview"
             >
               {{ Array.isArray(value) ? `[${value.length} items]` : '{...}' }}
             </span>
@@ -98,7 +98,7 @@ const isSinglePrimitive = (value) => {
           <!-- Nested content when expanded -->
           <div
             v-if="expandedNodes.has(key)"
-            class="nested-content"
+            class="sd-nested-content"
           >
             <StepDataViewer :data="value" />
           </div>
@@ -107,53 +107,53 @@ const isSinglePrimitive = (value) => {
     </template>
     <!-- Render primitive values directly -->
     <template v-else>
-      <span class="primitive-value">{{ formatValue(data) }}</span>
+      <span class="sd-primitive-value">{{ formatValue(data) }}</span>
     </template>
   </div>
 </template>
 
 <style scoped>
-.data-path-viewer {
+.sd-data-path-viewer {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: var(--sd-font-xs);
   line-height: 1.4;
 }
 
-.data-node {
+.sd-data-node {
   margin: 2px 0;
 }
 
-.node-content {
+.sd-node-content {
   cursor: pointer;
   padding: 2px 0;
   user-select: none;
 }
 
-.node-content:hover {
+.sd-node-content:hover {
   background-color: var(--sd-chrome);
 }
 
-.expand-icon {
+.sd-expand-icon {
   display: inline-block;
   width: 16px;
   color: var(--sd-text-muted);
 }
 
-.key {
+.sd-key {
   color: var(--sd-key);
   margin-right: 4px;
 }
 
-.preview {
+.sd-preview {
   color: var(--sd-text-muted);
   font-style: italic;
 }
 
-.primitive-value {
+.sd-primitive-value {
   color: var(--sd-value);
 }
 
-.nested-content {
+.sd-nested-content {
   padding-left: 20px;
   border-left: 1px dotted var(--sd-line);
 }

@@ -108,10 +108,10 @@ describe('SmileAPI', () => {
   })
 
   describe('navigation', () => {
-    /** A scrolled .device-container, which is what scrollToTop resets. */
+    /** A scrolled .sd-device-container, which is what scrollToTop resets. */
     function scrolledContainer() {
-      document.body.innerHTML = '<div class="device-container"></div>'
-      const el = document.querySelector('.device-container')
+      document.body.innerHTML = '<div class="sd-device-container"></div>'
+      const el = document.querySelector('.sd-device-container')
       el.scrollTop = 250
       return el
     }

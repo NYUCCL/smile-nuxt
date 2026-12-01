@@ -1,6 +1,6 @@
 <script setup>
 import { cn } from '../../../lib/utils'
-import { useDevScopeClass } from '../../../composables/useDevScope'
+import { useDevScope } from '../../../composables/useDevScope'
 import { reactiveOmit } from '@vueuse/core'
 import { SelectContent, SelectPortal, SelectViewport, useForwardPropsEmits } from 'reka-ui'
 import { SelectScrollDownButton, SelectScrollUpButton } from '.'
@@ -35,7 +35,7 @@ const props = defineProps({
 const emits = defineEmits(['closeAutoFocus', 'escapeKeyDown', 'pointerDownOutside'])
 
 const delegatedProps = reactiveOmit(props, 'class')
-const devScopeClass = useDevScopeClass() // dev tools colors when opened from the dev tools
+const { scopeClass: devScopeClass, scopeAttrs: devScopeAttrs } = useDevScope() // dev tools theme when opened from the dev tools
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -44,7 +44,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
   <SelectPortal>
     <SelectContent
       data-slot="select-content"
-      v-bind="{ ...forwarded, ...$attrs }"
+      v-bind="{ ...forwarded, ...devScopeAttrs, ...$attrs }"
       :class="
         cn(
           devScopeClass,

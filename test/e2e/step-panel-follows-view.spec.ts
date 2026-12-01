@@ -16,7 +16,7 @@ test('step panel clears when leaving a view with steps', async ({ page }) => {
   })
   await expect(page.locator('nav')).toBeVisible({ timeout: 10000 })
   await pinia()
-  const panel = page.locator('.sidebar')
+  const panel = page.locator('.sd-sidebar')
   await expect(panel).toContainText('stroop/')
 
   // Client-side navigation to a view without steps
@@ -41,7 +41,7 @@ test('step panel follows the current step', async ({ page }) => {
     store.dev.showSideBar = true
     store.dev.sideBarTab = 'steps'
   })
-  const selected = page.locator('.sidebar .node-selected')
+  const selected = page.locator('.sd-sidebar .sd-node-selected')
   await expect(selected).toHaveCount(1)
   const seen = [(await selected.textContent())!.trim()]
 

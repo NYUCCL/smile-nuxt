@@ -191,7 +191,7 @@ describe('StepInfoButtonGroup', () => {
     const { wrapper, buttons, api } = mountSteps({ provides: false, path: '' })
     expect(disabled(buttons)).toEqual([true, true, true])
     expect(wrapper.findComponent(SquareMinus).exists()).toBe(true)
-    expect(wrapper.find('.counter').exists()).toBe(false)
+    expect(wrapper.find('.sd-counter').exists()).toBe(false)
     await buttons[2].trigger('click')
     expect(api.goNextStep).not.toHaveBeenCalled()
   })
@@ -219,22 +219,22 @@ describe('KeyCommandNotification', () => {
   it('shows the key and what happened', () => {
     const wrapper = mountComponent(KeyCommandNotification, { props })
     expect(wrapper.find('kbd').text()).toBe('Ctrl + A')
-    expect(wrapper.find('.action-text').text()).toBe('No autofill available')
-    expect(wrapper.find('.error-notification').exists()).toBe(false)
+    expect(wrapper.find('.sd-action-text').text()).toBe('No autofill available')
+    expect(wrapper.find('.sd-error-notification').exists()).toBe(false)
   })
 
   it('marks an error', () => {
     const wrapper = mountComponent(KeyCommandNotification, { props: { ...props, type: 'error' } })
-    expect(wrapper.find('.notification').classes()).toContain('error-notification')
-    expect(wrapper.find('kbd').classes()).toContain('error-key')
-    expect(wrapper.find('.action-text').classes()).toContain('error-text')
+    expect(wrapper.find('.sd-notification').classes()).toContain('sd-error-notification')
+    expect(wrapper.find('kbd').classes()).toContain('sd-error-key')
+    expect(wrapper.find('.sd-action-text').classes()).toContain('sd-error-text')
   })
 
   it('is not in the page while show is false, and comes back when it is true', async () => {
     const wrapper = mountComponent(KeyCommandNotification, { props: { ...props, show: false } })
-    expect(wrapper.find('.notification').exists()).toBe(false)
+    expect(wrapper.find('.sd-notification').exists()).toBe(false)
     await wrapper.setProps({ show: true })
     await nextTick()
-    expect(wrapper.find('.notification').exists()).toBe(true)
+    expect(wrapper.find('.sd-notification').exists()).toBe(true)
   })
 })

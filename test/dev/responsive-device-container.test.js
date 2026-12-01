@@ -50,7 +50,7 @@ describe('ResponsiveDeviceContainer', () => {
     return { store, api }
   }
   // The three buttons with a tooltip (the device picker's own button is not one)
-  const controls = () => wrapper.findAll('.device-controls button[data-slot="tooltip-trigger"]')
+  const controls = () => wrapper.findAll('.sd-device-controls button[data-slot="tooltip-trigger"]')
   const tooltips = () => wrapper.findAll('[data-testid="tooltip"]').map(t => t.text())
   const controlFor = text => controls()[tooltips().findIndex(t => t.startsWith(text))]
 
@@ -62,7 +62,7 @@ describe('ResponsiveDeviceContainer', () => {
    * @param {boolean} [release] - Whether to let go of the mouse at the end
    */
   async function drag(side, dx, dy, release = true) {
-    await wrapper.find(`.resize-handle-${side}`).trigger('mousedown', { clientX: 100, clientY: 100 })
+    await wrapper.find(`.sd-resize-handle-${side}`).trigger('mousedown', { clientX: 100, clientY: 100 })
     document.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + dx, clientY: 100 + dy }))
     if (release) document.dispatchEvent(new MouseEvent('mouseup'))
     await nextTick()
@@ -71,9 +71,9 @@ describe('ResponsiveDeviceContainer', () => {
   describe('the device preview', () => {
     it('shows the experiment in a frame of the device\'s size', () => {
       mountContainer()
-      expect(wrapper.find('.device-container [data-testid="experiment"]').exists()).toBe(true)
-      expect(wrapper.find('.device-dimensions').text()).toBe('1024 x 768')
-      const style = wrapper.find('.device-container-wrapper').attributes('style')
+      expect(wrapper.find('.sd-device-container [data-testid="experiment"]').exists()).toBe(true)
+      expect(wrapper.find('.sd-device-dimensions').text()).toBe('1024 x 768')
+      const style = wrapper.find('.sd-device-container-wrapper').attributes('style')
       expect(style).toContain('--device-width: 1024px')
       expect(style).toContain('--device-height: 768px')
     })
@@ -100,12 +100,12 @@ describe('ResponsiveDeviceContainer', () => {
       const { store } = mountContainer()
       const rotate = controlFor('Rotate device')
       await rotate.trigger('click')
-      expect(wrapper.find('.device-dimensions').text()).toBe('768 x 1024')
+      expect(wrapper.find('.sd-device-dimensions').text()).toBe('768 x 1024')
       expect(store.dev.isRotated).toBe(true)
       expect(store.dev.selectedDevice).toBe('desktop2')
       expect(rotate.find('svg').classes()).toContain('text-sd-link')
       await rotate.trigger('click')
-      expect(wrapper.find('.device-dimensions').text()).toBe('1024 x 768')
+      expect(wrapper.find('.sd-device-dimensions').text()).toBe('1024 x 768')
       expect(store.dev.isRotated).toBe(false)
     })
 
@@ -114,7 +114,7 @@ describe('ResponsiveDeviceContainer', () => {
       wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'ipad-11')
       await nextTick()
       expect(store.dev.selectedDevice).toBe('ipad-11')
-      expect(wrapper.find('.device-dimensions').text()).toBe('1180 x 820')
+      expect(wrapper.find('.sd-device-dimensions').text()).toBe('1180 x 820')
     })
 
     it('the color mode button goes light → dark → system for the experiment', async () => {
@@ -123,13 +123,13 @@ describe('ResponsiveDeviceContainer', () => {
       } })
       const button = controlFor('Switch to')
       expect(button.findComponent(Moon).exists()).toBe(true)
-      expect(wrapper.find('.device-wrapper').classes()).toContain('light')
+      expect(wrapper.find('.sd-device-wrapper').classes()).toContain('light')
 
       await button.trigger('click')
       expect(store.dev.experimentColorMode).toBe('dark')
       expect(button.findComponent(SunMoon).exists()).toBe(true)
       expect(tooltips().some(t => /^Switch to System \((?:light|dark)\)$/.test(t))).toBe(true)
-      expect(wrapper.find('.device-wrapper').classes()).toContain('dark')
+      expect(wrapper.find('.sd-device-wrapper').classes()).toContain('dark')
 
       await button.trigger('click')
       expect(store.dev.experimentColorMode).toBe('auto')
@@ -142,8 +142,8 @@ describe('ResponsiveDeviceContainer', () => {
       const { store } = mountContainer()
       await controlFor('Fullscreen Mode').trigger('click')
       expect(store.dev.isFullscreen).toBe(true)
-      expect(wrapper.find('.device-controls').exists()).toBe(false)
-      expect(wrapper.find('.fullscreen-container [data-testid="experiment"]').exists()).toBe(true)
+      expect(wrapper.find('.sd-device-controls').exists()).toBe(false)
+      expect(wrapper.find('.sd-fullscreen-container [data-testid="experiment"]').exists()).toBe(true)
     })
   })
 
@@ -217,10 +217,10 @@ describe('ResponsiveDeviceContainer', () => {
         s.dev.experimentColorMode = 'dark'
         s.dev.globalColorMode = 'light'
       } })
-      const container = wrapper.find('.fullscreen-container')
+      const container = wrapper.find('.sd-fullscreen-container')
       expect(container.find('[data-testid="experiment"]').exists()).toBe(true)
       expect(container.classes()).toContain('dark')
-      expect(wrapper.find('.resize-handle').exists()).toBe(false)
+      expect(wrapper.find('.sd-resize-handle').exists()).toBe(false)
     })
 
     it('stores the measured size of the area as the device\'s size', async () => {
@@ -250,8 +250,8 @@ describe('ResponsiveDeviceContainer', () => {
   describe('pages that are not views of the experiment', () => {
     it.each(['recruit', 'landing', undefined])('shows no frame on %s', (name) => {
       mountContainer({ api: { currentRouteName: vi.fn(() => name), currentViewName: vi.fn(() => name) } })
-      expect(wrapper.find('.fullscreen-container [data-testid="experiment"]').exists()).toBe(true)
-      expect(wrapper.find('.device-controls').exists()).toBe(false)
+      expect(wrapper.find('.sd-fullscreen-container [data-testid="experiment"]').exists()).toBe(true)
+      expect(wrapper.find('.sd-device-controls').exists()).toBe(false)
     })
 
     it('the recruitment chooser wears the dev tools\' mode, not the experiment\'s', () => {
@@ -262,8 +262,8 @@ describe('ResponsiveDeviceContainer', () => {
         },
         api: { currentRouteName: vi.fn(() => 'recruit'), currentViewName: vi.fn(() => 'recruit') },
       })
-      expect(wrapper.find('.fullscreen-container').classes()).toContain('light')
-      expect(wrapper.find('.fullscreen-container').classes()).not.toContain('dark')
+      expect(wrapper.find('.sd-fullscreen-container').classes()).toContain('light')
+      expect(wrapper.find('.sd-fullscreen-container').classes()).not.toContain('dark')
     })
   })
 })

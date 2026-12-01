@@ -75,62 +75,62 @@ const liveMismatch = computed(() => {
 <template>
   <details
     :id="`sd-setting-${s.key}`"
-    class="bc-setting"
+    class="sd-bc-setting"
     :data-testid="`setting-${s.key}`"
   >
-    <summary class="bc-setting-head">
-      <ChevronRight class="bc-chevron" />
-      <span class="sd-mono bc-name">{{ s.key }}</span>
+    <summary class="sd-bc-setting-head">
+      <ChevronRight class="sd-bc-chevron" />
+      <span class="sd-mono sd-bc-name">{{ s.key }}</span>
       <span
-        class="bc-now"
+        class="sd-bc-now"
         data-testid="value"
       >
         <template v-if="localShown !== null">
-          <span class="sd-mono bc-value">{{ localShown }}</span>
-          <span class="bc-from">{{ sourceLabel }}</span>
+          <span class="sd-mono sd-bc-value">{{ localShown }}</span>
+          <span class="sd-bc-from">{{ sourceLabel }}</span>
         </template>
         <template v-else-if="shortDefault">
-          <span class="sd-mono bc-value is-default">{{ shortDefault }}</span>
-          <span class="bc-from">default</span>
+          <span class="sd-mono sd-bc-value is-default">{{ shortDefault }}</span>
+          <span class="sd-bc-from">default</span>
         </template>
         <span
           v-else
-          class="bc-from"
+          class="sd-bc-from"
         >not set</span>
       </span>
       <span
         v-if="s.localOnly"
-        class="bc-tag is-warn"
+        class="sd-bc-tag is-warn"
         title="Set only in an untracked file or the shell: deploys don't see it"
       >this machine only</span>
       <span
         v-else-if="deployDiffers"
-        class="bc-tag"
+        class="sd-bc-tag"
         title="Deploys get a different value"
       >differs on deploy</span>
       <span
         v-if="liveMismatch !== null"
-        class="bc-tag is-warn"
+        class="sd-bc-tag is-warn"
         title="The running app has a different value"
       >changed at runtime</span>
     </summary>
 
-    <div class="bc-detail">
+    <div class="sd-bc-detail">
       <p class="sd-help">
         {{ s.description }}
       </p>
 
-      <dl class="bc-values">
+      <dl class="sd-bc-values">
         <template v-if="deployDiffers">
           <dt>Deploys</dt>
           <dd>
             <template v-if="deployShown !== null">
-              <span class="sd-mono bc-value">{{ deployShown }}</span>
-              <span class="bc-from">from {{ s.deploySource }}</span>
+              <span class="sd-mono sd-bc-value">{{ deployShown }}</span>
+              <span class="sd-bc-from">from {{ s.deploySource }}</span>
             </template>
             <span
               v-else
-              class="bc-from"
+              class="sd-bc-from"
             >not in the tracked files, so {{ unsetText }}, unless Vercel sets it</span>
           </dd>
         </template>
@@ -141,7 +141,7 @@ const liveMismatch = computed(() => {
             <span
               v-for="a in s.alsoIn"
               :key="a.file"
-              class="bc-also"
+              class="sd-bc-also"
             >
               <span class="sd-mono">{{ a.file }}</span>: <span class="sd-mono">{{ display(a.value) ?? '(empty)' }}</span>
             </span>
@@ -150,19 +150,19 @@ const liveMismatch = computed(() => {
 
         <template v-if="liveMismatch !== null">
           <dt>Running app</dt>
-          <dd class="bc-warn">
+          <dd class="sd-bc-warn">
             <span class="sd-mono">{{ liveMismatch }}</span>
-            <span class="bc-from">set by api.setRuntimeConfig or the dev tools, or the server needs a restart</span>
+            <span class="sd-bc-from">set by api.setRuntimeConfig or the dev tools, or the server needs a restart</span>
           </dd>
         </template>
 
         <dt>Default</dt>
-        <dd class="bc-from">
+        <dd class="sd-bc-from">
           {{ s.default }}
         </dd>
 
         <dt>Read</dt>
-        <dd class="bc-from">
+        <dd class="sd-bc-from">
           {{ s.phase === 'build' ? 'at build time' : 'by the server, per request' }}{{ s.secret ? ' · secret' : '' }}{{ s.unused ? ' · not used by SMILE' : '' }}
         </dd>
 
@@ -176,17 +176,17 @@ const liveMismatch = computed(() => {
 </template>
 
 <style scoped>
-.bc-setting {
+.sd-bc-setting {
   border-top: 1px solid var(--sd-line);
   transition: background-color 0.6s;
 }
 
-.bc-setting.sd-flash {
+.sd-bc-setting.sd-flash {
   background: var(--sd-selected);
   transition: none;
 }
 
-.bc-setting-head {
+.sd-bc-setting-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -194,25 +194,25 @@ const liveMismatch = computed(() => {
   cursor: pointer;
   list-style: none;
 }
-.bc-setting-head::-webkit-details-marker {
+.sd-bc-setting-head::-webkit-details-marker {
   display: none;
 }
-.bc-setting-head:hover {
+.sd-bc-setting-head:hover {
   background: var(--sd-hover);
 }
 
-.bc-chevron {
+.sd-bc-chevron {
   flex: none;
   width: 12px;
   height: 12px;
   color: var(--sd-text-muted);
   transition: transform 0.15s;
 }
-.bc-setting[open] .bc-chevron {
+.sd-bc-setting[open] .sd-bc-chevron {
   transform: rotate(90deg);
 }
 
-.bc-name {
+.sd-bc-name {
   flex: 0 0 250px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -221,14 +221,14 @@ const liveMismatch = computed(() => {
   color: var(--sd-key);
 }
 
-.bc-now {
+.sd-bc-now {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.bc-tag {
+.sd-bc-tag {
   flex: none;
   font-size: 10px;
   padding: 0 5px;
@@ -237,16 +237,16 @@ const liveMismatch = computed(() => {
   color: var(--sd-text-muted);
 }
 
-.bc-tag.is-warn {
+.sd-bc-tag.is-warn {
   background: var(--sd-warn-bg);
   color: var(--sd-warn);
 }
 
-.bc-detail {
+.sd-bc-detail {
   padding: 2px 12px 10px 32px;
 }
 
-.bc-values {
+.sd-bc-values {
   display: grid;
   grid-template-columns: 84px 1fr;
   gap: 2px 8px;
@@ -254,43 +254,43 @@ const liveMismatch = computed(() => {
   font-size: var(--sd-font-sm);
 }
 
-.bc-values dt {
+.sd-bc-values dt {
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
   padding-top: 1px;
 }
 
-.bc-values dd {
+.sd-bc-values dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.bc-value {
+.sd-bc-value {
   color: var(--sd-value);
   margin-right: 6px;
 }
 
-.bc-value.is-default {
+.sd-bc-value.is-default {
   color: var(--sd-text-muted);
 }
 
-.bc-from {
+.sd-bc-from {
   font-size: var(--sd-font-xs);
   color: var(--sd-text-muted);
 }
 
-.bc-also {
+.sd-bc-also {
   margin-right: 10px;
 }
 
-.bc-warn .sd-mono {
+.sd-bc-warn .sd-mono {
   color: var(--sd-warn);
   margin-right: 6px;
 }
 
 @media (max-width: 700px) {
-  .bc-name {
+  .sd-bc-name {
     flex-basis: 50%;
   }
 }

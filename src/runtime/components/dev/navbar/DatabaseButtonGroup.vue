@@ -55,13 +55,13 @@ const database_tooltip = computed(() => {
           <!-- Database icon with status styling -->
           <Database
             style="font-size: 2em"
-            class="disconnected"
-            :class="{ connected: api.store.browserEphemeral.dataLoaded }"
+            class="sd-disconnected"
+            :class="{ 'sd-connected': api.store.browserEphemeral.dataLoaded }"
           />
 
           <!-- Sync icon: turns while saving, amber when a change is waiting, red when saving has a problem -->
           <RefreshCw
-            class="sync-icon"
+            class="sd-sync-icon"
             :class="{ 'animate-spin': sync.state === 'saving' }"
             :data-state="sync.state"
             data-testid="nav-sync-icon"
@@ -69,7 +69,7 @@ const database_tooltip = computed(() => {
 
           <!-- Progress circle for data usage -->
           <template v-if="!api.store.browserEphemeral.dataLoaded">
-            <div class="mt-1 disconnected">
+            <div class="mt-1 sd-disconnected">
               <CircleProgress
                 :percentage="dataPercent"
                 :size="12"
@@ -103,23 +103,23 @@ const database_tooltip = computed(() => {
 /* Connected and saved: --sd-done (sky). No record yet: faded. A change
    waiting or on its way: amber. Offline, failed, stopped or paused: red.
    Same states as the side panel's progress. */
-.disconnected,
-.sync-icon[data-state='none'] {
+.sd-disconnected,
+.sd-sync-icon[data-state='none'] {
   color: var(--sd-text-muted);
   opacity: 0.55;
 }
-.connected,
-.sync-icon[data-state='saved'] {
+.sd-connected,
+.sd-sync-icon[data-state='saved'] {
   color: var(--sd-done);
 }
-.sync-icon[data-state='pending'],
-.sync-icon[data-state='saving'] {
+.sd-sync-icon[data-state='pending'],
+.sd-sync-icon[data-state='saving'] {
   color: var(--sd-warn);
 }
-.sync-icon[data-state='offline'],
-.sync-icon[data-state='retrying'],
-.sync-icon[data-state='stopped'],
-.sync-icon[data-state='paused'] {
+.sd-sync-icon[data-state='offline'],
+.sd-sync-icon[data-state='retrying'],
+.sd-sync-icon[data-state='stopped'],
+.sd-sync-icon[data-state='paused'] {
   color: var(--sd-error);
 }
 </style>

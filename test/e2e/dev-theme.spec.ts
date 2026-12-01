@@ -4,21 +4,26 @@ import { test, expect } from '@playwright/test'
  * The dev tools' own theme starts on the system setting, and the button at the
  * bottom of the app menu cycles system -> light -> dark -> system.
  */
-test('dev tools theme: system by default, and the button cycles back to system', async ({ page }) => {
+test('dev tools theme: system by default, scoped off <html>, and the button cycles back to system', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/dev/welcome')
   const html = page.locator('html')
+  const toolbar = page.locator('.sd-toolbar.sd-root').first()
   const button = page.getByRole('button', { name: 'Dev tools theme' })
-  await expect(html).toHaveClass(/\bdark\b/) // system, which is dark here
+  await expect(html).not.toHaveAttribute('data-sd-palette', /.+/)
+  await expect(toolbar).toHaveClass(/\bdark\b/) // system, which is dark here
+  await expect(toolbar).toHaveAttribute('data-sd-mode', 'dark')
   await button.click()
-  await expect(html).toHaveClass(/\blight\b/)
+  await expect(toolbar).toHaveClass(/\blight\b/)
+  await expect(toolbar).toHaveAttribute('data-sd-mode', 'light')
   await button.click()
-  await expect(html).toHaveClass(/\bdark\b/)
+  await expect(toolbar).toHaveClass(/\bdark\b/)
+  await expect(toolbar).toHaveAttribute('data-sd-mode', 'dark')
   await button.click() // back to system
   await page.emulateMedia({ colorScheme: 'light' })
-  await expect(html).toHaveClass(/\blight\b/)
+  await expect(toolbar).toHaveClass(/\blight\b/)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(html).toHaveClass(/\bdark\b/)
+  await expect(toolbar).toHaveClass(/\bdark\b/)
 })
 
 /**
@@ -64,43 +69,52 @@ const setDev = (page: import('@playwright/test').Page, fields: Record<string, un
  */
 test('menus opened from the dev tools use the dev colors, the preview\'s do not', async ({ page }) => {
   await page.goto('/dev/demograph')
+  await setDev(page, { globalColorMode: 'dark', experimentColorMode: 'light', devPalette: 'london' })
   const menu = page.locator('[data-slot="select-content"]')
 
-  await page.locator('.device-controls [data-slot="select-trigger"]').click()
+  await page.locator('.sd-device-controls [data-slot="select-trigger"]').click()
   await expect(menu).toBeVisible()
   await expect(menu).toHaveClass(/\bsd-root\b/)
+  await expect(menu).toHaveClass(/\bdark\b/)
+  await expect(menu).toHaveAttribute('data-sd-mode', 'dark')
+  await expect(menu).toHaveAttribute('data-sd-palette', 'london')
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
 
-  await page.locator('.device-container [data-slot="select-trigger"]').first().click()
+  await page.locator('.sd-device-container [data-slot="select-trigger"]').first().click()
   await expect(menu).toBeVisible()
   await expect(menu).not.toHaveClass(/\bsd-root\b/)
+  await expect(menu).not.toHaveAttribute('data-sd-palette', /.+/)
 })
 
 /**
- * The palette is saved with the dev settings (it survives a reload) and only
- * changes the dev tools: the experiment preview's colors stay the same.
+ * The palette is saved with the dev settings (it survives a reload), stays off
+ * <html>, and only changes the dev tools: the experiment preview's colors stay
+ * the same.
  */
 test('dev palette persists across reloads and leaves the preview alone', async ({ page }) => {
   await page.goto('/dev/consent')
   const html = page.locator('html')
-  const toolbar = page.locator('.toolbar.sd-root').first()
+  const toolbar = page.locator('.sd-toolbar.sd-root').first()
   const box = page.locator('div.border-dashed.border-amber-500:visible').first()
   await expect(box).toBeVisible()
   const bg = (loc: typeof box) => loc.evaluate(el => getComputedStyle(el).backgroundColor)
 
   await setDev(page, { globalColorMode: 'dark', experimentColorMode: 'light', devPalette: 'default' })
-  await expect(html).toHaveAttribute('data-sd-palette', 'default')
+  await expect(html).not.toHaveAttribute('data-sd-palette', /.+/)
+  await expect(html).toHaveClass(/\blight\b/)
+  await expect(toolbar).toHaveAttribute('data-sd-palette', 'default')
   const toolbarBefore = await bg(toolbar)
   const boxBefore = await bg(box)
 
   await setDev(page, { devPalette: 'london' })
-  await expect(html).toHaveAttribute('data-sd-palette', 'london')
+  await expect(html).not.toHaveAttribute('data-sd-palette', /.+/)
+  await expect(toolbar).toHaveAttribute('data-sd-palette', 'london')
   await expect.poll(() => bg(toolbar)).not.toBe(toolbarBefore)
   expect(await bg(box)).toBe(boxBefore)
 
   await page.reload()
-  await expect(html).toHaveAttribute('data-sd-palette', 'london')
+  await expect(toolbar).toHaveAttribute('data-sd-palette', 'london')
   await expect(box).toBeVisible()
   expect(await bg(box)).toBe(boxBefore)
 })

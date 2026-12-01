@@ -1,0 +1,13 @@
+/* Module stylesheet when the dev tools are built (pnpm dev or SMILE_DEV_TOOLS=include).
+   Participant-only production builds load main.css directly so dev tokens and
+   palettes are never shipped to participants (#66). */
+@import './main.css';
+@import './dev-theme.css';
+@import './dev-palettes.css';
+
+@source "../components/dev/**/*.vue";
+@source "../components/dev/**/*.js";
+@source "../layouts/development.vue";
+@source "../layouts/presentation.vue";
+@source "../pages/dev/**/*.vue";
+@source "../pages/presentation/**/*.vue";

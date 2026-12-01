@@ -8,6 +8,7 @@ import { useElementSize } from '@vueuse/core'
 import { devicePresets } from './devicePresets.js'
 import useAPI from '../../composables/useAPI'
 import { useSmileColorMode } from '../../composables/useColorMode'
+import { useDevTheme } from '../../composables/useDevPalette'
 
 const api = useAPI()
 
@@ -31,6 +32,7 @@ const {
 } = useSmileColorMode('experiment')
 
 const { state: globalColorMode } = useSmileColorMode('global')
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 
 // Initialize store values if they don't exist
 if (!api.store.dev.deviceWidth || !api.store.dev.deviceHeight) {
@@ -128,7 +130,7 @@ const colorMode = computed(() => {
   <div
     v-if="api.store.dev.isFullscreen || !shouldUseResponsiveContainer"
     ref="fullScreenDiv"
-    class="fullscreen-container bg-background text-foreground"
+    class="sd-fullscreen-container bg-background text-foreground"
     :class="api.currentViewName() !== 'recruit' ? colorMode : globalColorMode"
   >
     <slot />
@@ -137,14 +139,18 @@ const colorMode = computed(() => {
   <!-- Normal device container mode with responsive controls -->
   <div
     v-else
-    class="device-container-wrapper"
+    class="sd-device-container-wrapper"
     :style="containerStyle"
   >
-    <div class="device-content-wrapper">
+    <div class="sd-device-content-wrapper">
       <!-- Device information and control panel -->
-      <div class="device-info">
+      <div class="sd-device-info">
         <DevScope>
-          <div class="device-controls sd-root">
+          <div
+            class="sd-device-controls sd-root"
+            :class="devMode"
+            v-bind="devThemeAttrs"
+          >
             <ResponsiveDeviceSelect />
 
             <TooltipProvider>
@@ -166,7 +172,7 @@ const colorMode = computed(() => {
 
             <Separator orientation="vertical" />
 
-            <div class="device-dimensions">
+            <div class="sd-device-dimensions">
               {{ api.store.dev.deviceWidth }} x {{ api.store.dev.deviceHeight }}
             </div>
 
@@ -219,23 +225,23 @@ const colorMode = computed(() => {
 
       <!-- Device container with resize handles -->
       <div
-        class="device-wrapper dev-color-mode"
+        class="sd-device-wrapper"
         :class="api.currentRouteName() !== 'recruit' ? colorMode : globalColorMode"
       >
-        <div class="device-container bg-background text-foreground">
+        <div class="sd-device-container bg-background text-foreground">
           <slot />
         </div>
 
         <div
-          class="resize-handle resize-handle-left"
+          class="sd-resize-handle sd-resize-handle-left"
           @mousedown="startResize('left', $event)"
         />
         <div
-          class="resize-handle resize-handle-right"
+          class="sd-resize-handle sd-resize-handle-right"
           @mousedown="startResize('right', $event)"
         />
         <div
-          class="resize-handle resize-handle-bottom"
+          class="sd-resize-handle sd-resize-handle-bottom"
           @mousedown="startResize('bottom', $event)"
         />
       </div>
@@ -244,13 +250,13 @@ const colorMode = computed(() => {
 </template>
 
 <style scoped>
-.fullscreen-container {
+.sd-fullscreen-container {
   width: 100%;
   height: 100%;
   position: relative;
 }
 
-.device-container-wrapper {
+.sd-device-container-wrapper {
   position: relative;
   width: 100%;
   height: 100%;
@@ -267,7 +273,7 @@ const colorMode = computed(() => {
   container-type: inline-size;
 }
 
-.device-content-wrapper {
+.sd-device-content-wrapper {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -276,34 +282,34 @@ const colorMode = computed(() => {
 }
 
 @container (min-width: 800px) {
-  .device-content-wrapper {
+  .sd-device-content-wrapper {
     align-items: center;
     padding: 20px;
   }
 
-  .device-wrapper {
+  .sd-device-wrapper {
     justify-content: center;
     margin-left: 15px;
   }
 }
 
 @container (max-width: 799px) {
-  .device-content-wrapper {
+  .sd-device-content-wrapper {
     align-items: flex-start;
     margin-left: 0;
   }
 
-  .device-wrapper {
+  .sd-device-wrapper {
     justify-content: flex-start;
     margin-left: 15px;
   }
 
-  .device-info {
+  .sd-device-info {
     margin-left: 15px;
   }
 }
 
-.device-info {
+.sd-device-info {
   text-align: center;
   margin-bottom: 10px;
   font-family: monospace;
@@ -315,35 +321,35 @@ const colorMode = computed(() => {
   box-shadow: var(--sd-float-shadow);
 }
 
-.device-controls {
+.sd-device-controls {
   display: flex;
   flex-direction: row;
   gap: 8px;
   align-items: center;
 }
 
-.device-controls > * {
+.sd-device-controls > * {
   display: flex;
   align-items: center;
   gap: 16px;
 }
 
-.device-dimensions {
+.sd-device-dimensions {
   font-family: monospace;
   font-size: 0.8em;
   color: var(--sd-text-muted);
 }
 
-.device-wrapper {
+.sd-device-wrapper {
   position: relative;
   display: flex;
   justify-content: flex-start;
   align-items: center;
   background-color: var(--background);
-  border-radius: 12px; /* same as .device-container, or its square corners show */
+  border-radius: 12px; /* same as .sd-device-container, or its square corners show */
 }
 
-.device-container {
+.sd-device-container {
   display: inline-block;
   width: var(--device-width);
   height: var(--device-height);
@@ -354,7 +360,7 @@ const colorMode = computed(() => {
   border-radius: 12px;
 }
 
-.resize-handle {
+.sd-resize-handle {
   position: absolute;
   background: var(--sd-handle);
   border-radius: 20px;
@@ -363,17 +369,17 @@ const colorMode = computed(() => {
   transform-origin: center;
 }
 
-.resize-handle:hover {
+.sd-resize-handle:hover {
   background: var(--sd-handle-hover);
   transform: scale(1.1);
 }
 
-.resize-handle:active {
+.sd-resize-handle:active {
   background: var(--sd-handle-hover);
   transform: scale(1.05);
 }
 
-.resize-handle-left {
+.sd-resize-handle-left {
   top: 50%;
   left: -15px;
   width: 8px;
@@ -382,15 +388,15 @@ const colorMode = computed(() => {
   transform: translateY(-50%);
 }
 
-.resize-handle-left:hover {
+.sd-resize-handle-left:hover {
   transform: translateY(-50%) scale(1.1);
 }
 
-.resize-handle-left:active {
+.sd-resize-handle-left:active {
   transform: translateY(-50%) scale(1.05);
 }
 
-.resize-handle-right {
+.sd-resize-handle-right {
   top: 50%;
   right: -15px;
   width: 8px;
@@ -399,15 +405,15 @@ const colorMode = computed(() => {
   transform: translateY(-50%);
 }
 
-.resize-handle-right:hover {
+.sd-resize-handle-right:hover {
   transform: translateY(-50%) scale(1.1);
 }
 
-.resize-handle-right:active {
+.sd-resize-handle-right:active {
   transform: translateY(-50%) scale(1.05);
 }
 
-.resize-handle-bottom {
+.sd-resize-handle-bottom {
   bottom: -15px;
   left: 50%;
   width: 40px;
@@ -416,11 +422,11 @@ const colorMode = computed(() => {
   transform: translateX(-50%);
 }
 
-.resize-handle-bottom:hover {
+.sd-resize-handle-bottom:hover {
   transform: translateX(-50%) scale(1.1);
 }
 
-.resize-handle-bottom:active {
+.sd-resize-handle-bottom:active {
   transform: translateX(-50%) scale(1.05);
 }
 </style>

@@ -66,7 +66,7 @@ async function mountDocs({ docsPage = null, attach = true } = {}) {
 }
 
 const pageRequests = () => fetchMock.mock.calls.filter(c => c[0] === '/__smile/docs/page').map(c => c[1].query.path)
-const pageLink = (wrapper, title) => wrapper.findAll('.docs-page-link').find(b => b.text() === title)
+const pageLink = (wrapper, title) => wrapper.findAll('.sd-docs-page-link').find(b => b.text() === title)
 const article = wrapper => wrapper.find('[data-testid="docs-page"]')
 const search = wrapper => wrapper.find('[data-testid="docs-search"]')
 
@@ -106,8 +106,8 @@ describe('SmileDevDocsView', () => {
   describe('opening', () => {
     it('lists the sections and pages and opens the introduction', async () => {
       ({ wrapper } = await mountDocs())
-      expect(wrapper.findAll('.docs-section-title').map(p => p.text())).toEqual(['Start', 'Coding'])
-      expect(wrapper.findAll('.docs-page-link').map(b => b.text())).toEqual(['Introduction', 'Installing', 'Steps'])
+      expect(wrapper.findAll('.sd-docs-section-title').map(p => p.text())).toEqual(['Start', 'Coding'])
+      expect(wrapper.findAll('.sd-docs-page-link').map(b => b.text())).toEqual(['Introduction', 'Installing', 'Steps'])
       expect(pageRequests()).toEqual(['introduction.md'])
       expect(article(wrapper).find('h1').text()).toBe('introduction.md')
     })
@@ -142,7 +142,7 @@ describe('SmileDevDocsView', () => {
 
     it('links to the same page on the website', async () => {
       ({ wrapper } = await mountDocs())
-      const link = wrapper.find('.docs-bar a')
+      const link = wrapper.find('.sd-docs-bar a')
       expect(link.text()).toContain('On the website')
       expect(link.attributes('href')).toBe('https://smile.gureckislab.org/introduction')
     })
@@ -156,7 +156,7 @@ describe('SmileDevDocsView', () => {
       };
       ({ wrapper } = await mountDocs({ attach: false }))
       expect(wrapper.find('iframe').attributes('src')).toBe('https://smile.gureckislab.org')
-      expect(wrapper.find('.docs-nav').exists()).toBe(false)
+      expect(wrapper.find('.sd-docs-nav').exists()).toBe(false)
       expect(pageRequests()).toEqual([])
     })
 
@@ -173,7 +173,7 @@ describe('SmileDevDocsView', () => {
         throw new Error('500')
       };
       ({ wrapper } = await mountDocs())
-      expect(wrapper.find('.docs-error').text()).toBe('Couldn\'t load introduction.md.')
+      expect(wrapper.find('.sd-docs-error').text()).toBe('Couldn\'t load introduction.md.')
       expect(article(wrapper).exists()).toBe(false)
     })
 
@@ -185,7 +185,7 @@ describe('SmileDevDocsView', () => {
       }
       await pageLink(wrapper, 'Installing').trigger('click')
       await flushPromises()
-      expect(wrapper.find('.docs-page .text-sd-error').text()).toBe('Couldn\'t load install.md.')
+      expect(wrapper.find('.sd-docs-page .text-sd-error').text()).toBe('Couldn\'t load install.md.')
       expect(article(wrapper).find('h1').text()).toBe('introduction.md')
       expect(store.dev.docsPage).toBe('introduction.md')
     })
@@ -225,10 +225,10 @@ describe('SmileDevDocsView', () => {
         finish = () => resolve(docPage(path))
       })
       await pageLink(wrapper, 'Installing').trigger('click')
-      expect(article(wrapper).classes()).toContain('docs-loading')
+      expect(article(wrapper).classes()).toContain('sd-docs-loading')
       finish()
       await flushPromises()
-      expect(article(wrapper).classes()).not.toContain('docs-loading')
+      expect(article(wrapper).classes()).not.toContain('sd-docs-loading')
     })
   })
 
@@ -320,9 +320,9 @@ describe('SmileDevDocsView', () => {
       await button.trigger('click')
       await vi.advanceTimersByTimeAsync(0)
       expect(writeText).toHaveBeenCalledWith('pnpm dev')
-      expect(button.classes()).toContain('copied')
+      expect(button.classes()).toContain('is-copied')
       await vi.advanceTimersByTimeAsync(2000)
-      expect(button.classes()).not.toContain('copied')
+      expect(button.classes()).not.toContain('is-copied')
     })
 
     it('is not marked when the browser refuses the copy', async () => {
@@ -335,7 +335,7 @@ describe('SmileDevDocsView', () => {
       await button.trigger('click')
       await flushPromises()
       expect(writeText).toHaveBeenCalled()
-      expect(button.classes()).not.toContain('copied')
+      expect(button.classes()).not.toContain('is-copied')
     })
 
     it('does nothing when there is no code next to it', async () => {
@@ -384,11 +384,11 @@ describe('SmileDevDocsView', () => {
       ({ wrapper } = await mountDocs())
       vi.useFakeTimers()
       await type(wrapper, 'steps')
-      expect(wrapper.find('.docs-pages').exists()).toBe(false)
-      const items = results(wrapper).findAll('.docs-result')
-      expect(items[0].find('.docs-result-title').text()).toBe('Steps › Second')
-      expect(items[0].find('.docs-result-snippet').text()).toBe('about steps')
-      expect(items[1].find('.docs-result-title').text()).toBe('Installing')
+      expect(wrapper.find('.sd-docs-pages').exists()).toBe(false)
+      const items = results(wrapper).findAll('.sd-docs-result')
+      expect(items[0].find('.sd-docs-result-title').text()).toBe('Steps › Second')
+      expect(items[0].find('.sd-docs-result-snippet').text()).toBe('about steps')
+      expect(items[1].find('.sd-docs-result-title').text()).toBe('Installing')
     })
 
     it('says nothing was found', async () => {
@@ -403,7 +403,7 @@ describe('SmileDevDocsView', () => {
       ({ wrapper } = await mountDocs())
       vi.useFakeTimers()
       await type(wrapper, 'install')
-      expect(results(wrapper).findAll('.docs-result')).toHaveLength(1)
+      expect(results(wrapper).findAll('.sd-docs-result')).toHaveLength(1)
       routes.search = async () => {
         throw new Error('500')
       }
@@ -416,11 +416,11 @@ describe('SmileDevDocsView', () => {
       ({ wrapper } = await mountDocs())
       vi.useFakeTimers()
       await type(wrapper, 'steps')
-      await results(wrapper).find('.docs-result').trigger('click')
+      await results(wrapper).find('.sd-docs-result').trigger('click')
       await vi.advanceTimersByTimeAsync(0)
       await nextTick()
       expect(search(wrapper).element.value).toBe('')
-      expect(wrapper.find('.docs-pages').exists()).toBe(true)
+      expect(wrapper.find('.sd-docs-pages').exists()).toBe(true)
       expect(article(wrapper).find('h1').text()).toBe('coding/steps.md')
       expect(scrollIntoView.mock.instances.at(-1).id).toBe('second')
     })
@@ -437,9 +437,9 @@ describe('SmileDevDocsView', () => {
       routes.search = async () => [{ path: 'install.md', hash: '', title: 'Installing', snippet: '' }];
       ({ wrapper } = await mountDocs())
       vi.useFakeTimers()
-      expect(wrapper.find('.docs-search-key').exists()).toBe(true)
+      expect(wrapper.find('.sd-docs-search-key').exists()).toBe(true)
       await type(wrapper, 'install')
-      expect(wrapper.find('.docs-search-key').exists()).toBe(false)
+      expect(wrapper.find('.sd-docs-search-key').exists()).toBe(false)
       await wrapper.find('[aria-label="Clear search"]').trigger('click')
       expect(search(wrapper).element.value).toBe('')
       expect(results(wrapper).exists()).toBe(false)
@@ -448,7 +448,7 @@ describe('SmileDevDocsView', () => {
       await type(wrapper, 'install')
       await search(wrapper).trigger('keydown', { key: 'Escape' })
       expect(search(wrapper).element.value).toBe('')
-      expect(wrapper.find('.docs-search-key').exists()).toBe(true)
+      expect(wrapper.find('.sd-docs-search-key').exists()).toBe(true)
     })
 
     it.each([['metaKey', 'k'], ['ctrlKey', 'K']])('%s + %s puts the cursor in the search field', async (modifier, key) => {

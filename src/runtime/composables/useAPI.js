@@ -225,7 +225,7 @@ export class SmileAPI {
    */
   scrollToTop() {
     if (typeof document === 'undefined') return
-    const mainContent = document.querySelector('.device-container')
+    const mainContent = document.querySelector('.sd-device-container')
     if (mainContent) {
       mainContent.scrollTop = 0
     }

@@ -427,6 +427,7 @@ defineExpose({ open, close })
   <div
     class="sd-root sd-palette-scope"
     :class="mode"
+    :data-sd-mode="mode"
     :data-sd-palette="devPalette"
   >
     <Transition name="sd-palette">

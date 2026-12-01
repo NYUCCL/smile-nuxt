@@ -1,15 +1,14 @@
 /**
- * The dev tools' palette (plans/dev_tools_theming.md, phase 3).
+ * The dev tools' palette and scoped theme attributes (plans/dev_tools_theming.md).
  *
- * The palette is a dev setting (store.dev.devPalette, kept in the dev cookie
- * like the dev tools' mode). It's applied as data-sd-palette on <html>, which
- * swaps the dev tools' color primitives (src/runtime/css/dev-palettes.css).
- * Only the dev tools read those colors, so participant views and the
- * experiment preview are unaffected.
+ * Both the dev mode (store.dev.globalColorMode) and palette (store.dev.devPalette)
+ * are saved in the dev cookie and applied directly onto each dev chrome root
+ * (`.sd-root` + mode class + `data-sd-mode` + `data-sd-palette`) rather than on
+ * `<html>`, so participant views and the experiment preview are unaffected.
  */
 import { computed } from 'vue'
-import { useHead } from '#imports'
 import useAPI from './useAPI'
+import { useSmileColorMode } from './useColorMode'
 
 /** The palettes, in picker order. 'default' is dev-theme.css's own. */
 export const DEV_PALETTES = [
@@ -40,9 +39,17 @@ export function useDevPalette() {
   })
 }
 
-/** Put the current palette on <html>. Call once from each dev layout. */
-export function applyDevPalette() {
+/**
+ * Reactive dev tools theme state for `.sd-root` elements and the stage container.
+ * Bind `:class="mode"` (on `.sd-root` elements) and `v-bind="attrs"` (`data-sd-mode`
+ * and `data-sd-palette`) directly on dev containers so the dev theme stays off `<html>`.
+ */
+export function useDevTheme() {
   const palette = useDevPalette()
-  useHead({ htmlAttrs: { 'data-sd-palette': palette } })
-  return palette
+  const { state: mode } = useSmileColorMode('global')
+  const attrs = computed(() => ({
+    'data-sd-mode': mode.value,
+    'data-sd-palette': palette.value,
+  }))
+  return { mode, palette, attrs }
 }

@@ -264,7 +264,11 @@ export default defineNuxtModule<ModuleOptions>({
     // Unshift (not push) so the module's stylesheet loads BEFORE the consumer's
     // CSS array entries. That way a consumer's `assets/css/app.css` overrides
     // the module's theme tokens at equal specificity.
-    _nuxt.options.css.unshift(resolver.resolve('./runtime/css/main.css'))
+    // Dev tools tokens and palettes (dev-theme.css, dev-palettes.css) are only
+    // bundled when dev tools are included in the build (#66).
+    _nuxt.options.css.unshift(
+      resolver.resolve(includeDevTools ? './runtime/css/main-with-dev.css' : './runtime/css/main.css'),
+    )
 
     // Client-only plugins — order matters:
     // 1. store-sync: restores the position (stepper states, conditions, the current

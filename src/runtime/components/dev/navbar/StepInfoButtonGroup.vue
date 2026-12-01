@@ -41,7 +41,7 @@ const api = useViewAPI()
           <ButtonGroupItem :disabled="!api.store.dev.viewProvidesStepper || !api.hasSteps()">
             <span
               v-if="api.pathString"
-              class="counter"
+              class="sd-counter"
             >{{ api.pathString }}</span>
             <SquareMinus v-else />
           </ButtonGroupItem>
@@ -70,7 +70,7 @@ const api = useViewAPI()
 </template>
 
 <style scoped>
-.counter {
+.sd-counter {
   font-size: 0.95em;
   font-family: monospace;
   font-weight: 500;

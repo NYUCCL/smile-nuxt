@@ -90,10 +90,10 @@
 .sd-prose img.sd-fig-dark {
   display: none;
 }
-.dark .sd-prose img.sd-fig-dark {
+[data-sd-mode='dark'] .sd-prose img.sd-fig-dark {
   display: block;
 }
-.dark .sd-prose img.sd-fig-light {
+[data-sd-mode='dark'] .sd-prose img.sd-fig-light {
   display: none;
 }
 .sd-prose img.sd-docs-center {
@@ -152,7 +152,7 @@
 .sd-prose .shiki span {
   color: var(--shiki-light);
 }
-.dark .sd-prose .shiki span {
+[data-sd-mode='dark'] .sd-prose .shiki span {
   color: var(--shiki-dark);
 }
 .sd-prose .shiki code {
@@ -200,11 +200,11 @@
 }
 .sd-prose .sd-docs-code-body:hover .sd-docs-copy,
 .sd-prose .sd-docs-copy:focus-visible,
-.sd-prose .sd-docs-copy.copied {
+.sd-prose .sd-docs-copy.is-copied {
   opacity: 1;
 }
 .sd-prose .sd-docs-code-body:hover .sd-docs-lang,
-.sd-prose .sd-docs-code-body:has(.copied) .sd-docs-lang {
+.sd-prose .sd-docs-code-body:has(.is-copied) .sd-docs-lang {
   opacity: 0;
 }
 .sd-prose .sd-docs-copy svg {
@@ -217,18 +217,18 @@
   stroke-linejoin: round;
 }
 .sd-prose .sd-docs-copied-icon,
-.sd-prose .sd-docs-copy.copied .sd-docs-copy-icon {
+.sd-prose .sd-docs-copy.is-copied .sd-docs-copy-icon {
   display: none;
 }
-.sd-prose .sd-docs-copy.copied .sd-docs-copied-icon {
+.sd-prose .sd-docs-copy.is-copied .sd-docs-copied-icon {
   display: block;
 }
-.sd-prose .sd-docs-copy.copied {
+.sd-prose .sd-docs-copy.is-copied {
   color: var(--sd-ok);
   border-color: var(--sd-ok);
 }
 /* "Copied", to the left of the button */
-.sd-prose .sd-docs-copy.copied::before {
+.sd-prose .sd-docs-copy.is-copied::before {
   content: 'Copied';
   position: absolute;
   right: calc(100% + 0.375rem);

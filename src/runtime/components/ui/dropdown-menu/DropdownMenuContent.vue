@@ -1,6 +1,6 @@
 <script setup>
 import { cn } from '../../../lib/utils'
-import { useDevScopeClass } from '../../../composables/useDevScope'
+import { useDevScope } from '../../../composables/useDevScope'
 import { reactiveOmit } from '@vueuse/core'
 import { DropdownMenuContent, DropdownMenuPortal, useForwardPropsEmits } from 'reka-ui'
 
@@ -29,7 +29,7 @@ const props = defineProps({
 const emits = defineEmits(['escapeKeyDown', 'pointerDownOutside', 'focusOutside', 'interactOutside', 'closeAutoFocus'])
 
 const delegatedProps = reactiveOmit(props, 'class')
-const devScopeClass = useDevScopeClass() // dev tools colors when opened from the dev tools
+const { scopeClass: devScopeClass, scopeAttrs: devScopeAttrs } = useDevScope() // dev tools theme when opened from the dev tools
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -38,7 +38,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
   <DropdownMenuPortal>
     <DropdownMenuContent
       data-slot="dropdown-menu-content"
-      v-bind="forwarded"
+      v-bind="{ ...forwarded, ...devScopeAttrs }"
       :class="
         cn(
           devScopeClass,

@@ -18,7 +18,7 @@ const _props = defineProps({
 
 <template>
   <!-- SVG pie chart for progress display -->
-  <div class="pie-chart">
+  <div class="sd-pie-chart">
     <svg viewBox="0 0 32 32">
       <circle
         r="16"
@@ -30,7 +30,7 @@ const _props = defineProps({
 </template>
 
 <style scoped>
-.pie-chart {
+.sd-pie-chart {
   display: inline-block;
 }
 

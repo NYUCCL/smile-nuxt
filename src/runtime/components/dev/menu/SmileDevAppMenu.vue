@@ -1,6 +1,7 @@
 <script setup>
 import { Moon, Settings, SquareChevronRight, Sun, SunMoon, UserRound } from 'lucide-vue-next'
 import { useSmileColorMode } from '../../../composables/useColorMode'
+import { useDevTheme } from '../../../composables/useDevPalette'
 import DevConfigPanel from './DevConfigPanel.vue'
 import useAPI from '../../../composables/useAPI'
 import { DEV_MODES as modes } from './devModes'
@@ -34,16 +35,20 @@ function selectMode(view) {
 }
 
 /**
- * The dev tools' own theme (on the html element). Starts on the system setting;
- * the button cycles system -> light -> dark -> system, like the experiment's.
+ * The dev tools' own theme (scoped to .sd-root elements, off <html>). Starts on
+ * the system setting; the button cycles system -> light -> dark -> system.
  */
 const { mode: globalColorModeRaw, toggle: toggleGlobalColorMode, system } = useSmileColorMode('global')
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 </script>
 
 <template>
   <Sidebar
-    class="sd-root w-[calc(var(--sidebar-width-icon)+1px)]! border-r border-sd-line"
-    v-bind="props"
+    :side="props.side"
+    :variant="props.variant"
+    :collapsible="props.collapsible"
+    :class="['sd-root text-sd-text w-[calc(var(--sidebar-width-icon)+1px)]! border-r border-sd-line', devMode, props.class]"
+    v-bind="devThemeAttrs"
   >
     <SidebarContent class="pt-2">
       <SidebarMenu class="sd-rail-group">
@@ -136,7 +141,7 @@ const { mode: globalColorModeRaw, toggle: toggleGlobalColorMode, system } = useS
         <PopoverContent
           side="right"
           align="end"
-          class="sd-root w-auto p-0 overflow-hidden bg-sd-bg border-sd-line"
+          class="w-auto p-0 overflow-hidden bg-sd-bg border-sd-line"
         >
           <DevConfigPanel />
         </PopoverContent>

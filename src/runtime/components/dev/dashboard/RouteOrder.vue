@@ -35,7 +35,7 @@ const hasTimingData = computed(() =>
         <div
           class="sd-subway-node"
           :class="{
-            filled: index === 0 || (index === routeOrder.length - 1 && (step.timeDelta === null || step.timeDelta === undefined)),
+            'is-filled': index === 0 || (index === routeOrder.length - 1 && (step.timeDelta === null || step.timeDelta === undefined)),
           }"
         >
           <span
@@ -113,7 +113,7 @@ const hasTimingData = computed(() =>
   flex: 0 0 auto;
 }
 
-.sd-subway-node.filled {
+.sd-subway-node.is-filled {
   background: var(--sd-solid);
 }
 

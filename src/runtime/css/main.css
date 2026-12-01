@@ -1,15 +1,22 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100;200;300;400;500;600;700;800;900&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import './dev-theme.css'; /* dev tools colors (--sd-*) */
-@import './dev-palettes.css'; /* the dev tools' palettes (generated: scripts/dev-palettes.js) */
 
-/* Ensure Tailwind scans the module's runtime files for class detection */
-@source "../components/**/*.vue";
-@source "../components/**/*.js";
-@source "../layouts/**/*.vue";
+/* Ensure Tailwind scans the module's participant runtime files for class detection.
+   Dev tools styles and sources live in main-with-dev.css (loaded only when
+   SMILE_DEV_TOOLS is included). */
+@source "../components/builtins/**/*.vue";
+@source "../components/builtins/**/*.js";
+@source "../components/forms/**/*.vue";
+@source "../components/forms/**/*.js";
+@source "../components/layouts/**/*.vue";
+@source "../components/layouts/**/*.js";
+@source "../components/ui/**/*.vue";
+@source "../components/ui/**/*.js";
+@source "../layouts/experiment.vue";
 @source "../lib/**/*.js";
-@source "../pages/**/*.vue";
+@source "../pages/[...slug].vue";
+@source "../pages/dev-login.vue";
 
 /* dark: follows the NEAREST .dark/.light ancestor, not any .dark ancestor. In
    dev mode the dev tools' theme sits on <html> and the experiment preview has

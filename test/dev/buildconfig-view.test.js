@@ -69,7 +69,7 @@ describe('BuildConfigSetting', () => {
     wrapper = mountComponent(BuildConfigSetting, { pinia, props: { setting: setting(more) } })
   }
   const head = () => wrapper.find('[data-testid="value"]').text()
-  const tags = () => wrapper.findAll('.bc-tag').map(t => t.text())
+  const tags = () => wrapper.findAll('.sd-bc-tag').map(t => t.text())
   // The detail list as { term: text }
   const detail = () => {
     const terms = wrapper.findAll('dt').map(d => d.text())
@@ -79,7 +79,7 @@ describe('BuildConfigSetting', () => {
 
   it('shows the key, the value and the file it comes from', () => {
     mountSetting()
-    expect(wrapper.find('.bc-name').text()).toBe('VITE_PROJECT_NAME')
+    expect(wrapper.find('.sd-bc-name').text()).toBe('VITE_PROJECT_NAME')
     expect(head()).toBe('memory.env')
     expect(wrapper.attributes('id')).toBe('sd-setting-VITE_PROJECT_NAME')
     expect(tags()).toEqual([])
@@ -91,12 +91,12 @@ describe('BuildConfigSetting', () => {
     ['.env.local', '.env.local'],
   ])('names the source %s as "%s"', (source, label) => {
     mountSetting({ source })
-    expect(wrapper.find('.bc-now .bc-from').text()).toBe(label)
+    expect(wrapper.find('.sd-bc-now .sd-bc-from').text()).toBe(label)
   })
 
   it('an empty value is shown as (empty)', () => {
     mountSetting({ value: '', deployValue: '' })
-    expect(wrapper.find('.bc-value').text()).toBe('(empty)')
+    expect(wrapper.find('.sd-bc-value').text()).toBe('(empty)')
   })
 
   it.each([
@@ -105,7 +105,7 @@ describe('BuildConfigSetting', () => {
   ])('a %s secret is shown as set, never its value', (kind, text) => {
     const value = { set: true, kind }
     mountSetting({ value, deployValue: value, secret: true })
-    expect(wrapper.find('.bc-value').text()).toBe(text)
+    expect(wrapper.find('.sd-bc-value').text()).toBe(text)
     expect(detail().Read).toBe('at build time · secret')
   })
 
@@ -118,7 +118,7 @@ describe('BuildConfigSetting', () => {
   it('an unset setting shows the short form of its default', () => {
     mountSetting({ value: null, deployValue: null, default: 'exclude (or smile.devTools in nuxt.config)' })
     expect(head()).toBe('excludedefault')
-    expect(wrapper.find('.bc-value').classes()).toContain('is-default')
+    expect(wrapper.find('.sd-bc-value').classes()).toContain('is-default')
     expect(detail().Default).toBe('exclude (or smile.devTools in nuxt.config)')
   })
 
@@ -152,7 +152,7 @@ describe('BuildConfigSetting', () => {
 
   it('lists the other files that set it', () => {
     mountSetting({ alsoIn: [{ file: '.env.local', value: 'other' }, { file: '.env.docs', value: '' }, { file: '.env.secret', value: { set: true, kind: 'plain' } }] })
-    expect(wrapper.findAll('.bc-also').map(a => a.text())).toEqual(['.env.local: other', '.env.docs: (empty)', '.env.secret: set (plaintext)'])
+    expect(wrapper.findAll('.sd-bc-also').map(a => a.text())).toEqual(['.env.local: other', '.env.docs: (empty)', '.env.secret: set (plaintext)'])
   })
 
   it.each([
@@ -166,7 +166,7 @@ describe('BuildConfigSetting', () => {
 
   it('shows the description and how to change it', () => {
     mountSetting()
-    expect(wrapper.find('.bc-detail > .sd-help').text()).toBe('The name of the study.')
+    expect(wrapper.find('.sd-bc-detail > .sd-help').text()).toBe('The name of the study.')
     expect(detail()['Change it']).toBe('Edit .env in the project folder.')
   })
 
@@ -280,7 +280,7 @@ describe('BuildConfigView', () => {
     await flushPromises()
     return fetch
   }
-  const groups = () => wrapper.findAll('.bc-subgroup').map(g => [g.find('h3').text(), g.findAll('.bc-name').map(n => n.text())])
+  const groups = () => wrapper.findAll('.bc-subgroup').map(g => [g.find('h3').text(), g.findAll('.sd-bc-name').map(n => n.text())])
   const error = () => wrapper.find('[role="alert"]')
 
   it('asks the dev server for the settings, and says so while waiting', async () => {
@@ -302,19 +302,19 @@ describe('BuildConfigView', () => {
 
   it('counts the risks and the things to check, from the summary and the findings', async () => {
     await mountView()
-    expect(wrapper.findAll('.bc-count').map(c => c.text())).toEqual(['2 risk', '2 to check'])
+    expect(wrapper.findAll('.sd-bc-count').map(c => c.text())).toEqual(['2 risk', '2 to check'])
   })
 
   it('says all OK when there is nothing to look at', async () => {
     await mountView({ body: { ...BODY, summary: [BODY.summary[0]], findings: [BODY.findings[2]] } })
-    expect(wrapper.findAll('.bc-count').map(c => c.text())).toEqual(['all OK'])
+    expect(wrapper.findAll('.sd-bc-count').map(c => c.text())).toEqual(['all OK'])
   })
 
   it('lists the env files that exist, with who sees each', async () => {
     await mountView()
-    const sources = wrapper.find('[data-testid="sources"]').findAll('.bc-source').map(s => s.text())
+    const sources = wrapper.find('[data-testid="sources"]').findAll('.sd-bc-source').map(s => s.text())
     expect(sources).toEqual(['.envdeploys', '.env.localthis machine', '.env.git.localgenerated', 'Vercellinked · its variables win on deploys'])
-    const titles = wrapper.find('[data-testid="sources"]').findAll('.bc-source').map(s => s.attributes('title'))
+    const titles = wrapper.find('[data-testid="sources"]').findAll('.sd-bc-source').map(s => s.attributes('title'))
     expect(titles.slice(0, 3)).toEqual([
       'Committed to git: deploys build with it',
       'Not in git: only this machine sees it',
@@ -333,22 +333,22 @@ describe('BuildConfigView', () => {
     await mountView()
     const line = wrapper.find('[data-testid="deploy-password"]')
     expect(line.find('details').classes()).toContain('is-risk')
-    expect(line.find('.bc-icon').attributes('aria-label')).toBe('Risk')
-    expect(line.find('.bc-q').text()).toBe('Password?')
-    expect(line.find('.bc-a').text()).toBe('None')
+    expect(line.find('.sd-bc-icon').attributes('aria-label')).toBe('Risk')
+    expect(line.find('.sd-bc-q').text()).toBe('Password?')
+    expect(line.find('.sd-bc-a').text()).toBe('None')
     expect(line.find('.sd-help').text()).toBe('Anyone with the link gets in.')
-    expect(line.find('.bc-rec').text()).toBe('Recommended: Set a password.')
-    expect(line.findAll('.bc-key').map(k => k.text())).toEqual(['NUXT_SMILE_PASSWORD'])
+    expect(line.find('.sd-bc-rec').text()).toBe('Recommended: Set a password.')
+    expect(line.findAll('.sd-bc-key').map(k => k.text())).toEqual(['NUXT_SMILE_PASSWORD'])
     // A line without a recommendation has no "Recommended"
-    expect(wrapper.find('[data-testid="deploy-devtools"]').find('.bc-rec').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="deploy-devtools"]').find('.bc-icon').attributes('aria-label')).toBe('OK')
-    expect(wrapper.find('[data-testid="deploy-data"]').find('.bc-icon').attributes('aria-label')).toBe('Check')
+    expect(wrapper.find('[data-testid="deploy-devtools"]').find('.sd-bc-rec').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="deploy-devtools"]').find('.sd-bc-icon').attributes('aria-label')).toBe('OK')
+    expect(wrapper.find('[data-testid="deploy-data"]').find('.sd-bc-icon').attributes('aria-label')).toBe('Check')
   })
 
   it('lists the findings with their fixes', async () => {
     await mountView()
     const findings = wrapper.findAll('[data-testid="finding"]')
-    expect(findings.map(f => f.find('.bc-a').text())).toEqual(['A secret is in a tracked file', 'Two files set the same key', 'An unknown key is set'])
+    expect(findings.map(f => f.find('.sd-bc-a').text())).toEqual(['A secret is in a tracked file', 'Two files set the same key', 'An unknown key is set'])
     expect(findings.map(f => f.find('details').classes().find(c => c.startsWith('is-')))).toEqual(['is-error', 'is-warn', 'is-info'])
     expect(findings[0].find('.sd-help').text()).toBe('Move it to .env.local.')
     expect(findings[1].find('.sd-help').exists()).toBe(false)
@@ -399,7 +399,7 @@ describe('BuildConfigView', () => {
       setTimeout(fn, 16)
       return 0
     })
-    await wrapper.find('[data-testid="deploy-password"]').find('.bc-key').trigger('click')
+    await wrapper.find('[data-testid="deploy-password"]').find('.sd-bc-key').trigger('click')
     expect(wrapper.find('input[aria-label="Filter settings"]').element.value).toBe('')
     vi.advanceTimersByTime(16)
     expect(row().open).toBe(true)
@@ -416,7 +416,7 @@ describe('BuildConfigView', () => {
       return 0
     })
     await mountView({ body: { ...BODY, findings: [{ id: 'f1', level: 'info', message: 'An unknown key', fix: null, keys: ['NOT_A_SETTING'] }] } })
-    await wrapper.find('[data-testid="finding"]').find('.bc-key').trigger('click')
+    await wrapper.find('[data-testid="finding"]').find('.sd-bc-key').trigger('click')
     expect(wrapper.findAll('details').filter(d => d.element.open)).toHaveLength(0)
   })
 
@@ -432,7 +432,7 @@ describe('BuildConfigView', () => {
   it('on a deploy (no such route) says the page works only in the local dev server', async () => {
     await mountView({ status: 404, body: {} })
     expect(error().text()).toContain('it works only in the local dev server (pnpm dev)')
-    expect(wrapper.find('.bc-cols').exists()).toBe(false)
+    expect(wrapper.find('.sd-bc-cols').exists()).toBe(false)
   })
 
   it('on a dev server without the route says to restart it', async () => {
@@ -467,7 +467,7 @@ describe('BuildConfigView', () => {
     await wrapper.find('button[aria-label="Reload"]').trigger('click')
     await flushPromises()
     expect(error().exists()).toBe(false)
-    expect(wrapper.find('.bc-cols').exists()).toBe(true)
+    expect(wrapper.find('.sd-bc-cols').exists()).toBe(true)
   })
 
   it('shows the mode\'s name and the smile version in the top bar', async () => {

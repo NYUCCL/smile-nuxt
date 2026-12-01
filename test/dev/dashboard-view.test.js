@@ -209,11 +209,11 @@ async function mountDashboard(devOverrides = null) {
   return wrapper
 }
 
-const cards = wrapper => wrapper.findAll('.project-card')
-const cardNames = wrapper => cards(wrapper).map(c => `${c.find('.project-name').text()}/${c.find('.branch-badge').text()}`)
-const pane = (wrapper, name) => wrapper.find(`.${name}-pane`)
-const records = wrapper => pane(wrapper, 'records').findAll('.list-item')
-const wsTab = (wrapper, label) => wrapper.findAll('.ws-tabs .sd-tab').find(b => b.text().includes(label))
+const cards = wrapper => wrapper.findAll('.sd-project-card')
+const cardNames = wrapper => cards(wrapper).map(c => `${c.find('.sd-project-name').text()}/${c.find('.sd-branch-badge').text()}`)
+const pane = (wrapper, name) => wrapper.find(`.sd-${name}-pane`)
+const records = wrapper => pane(wrapper, 'records').findAll('.sd-list-item')
+const wsTab = (wrapper, label) => wrapper.findAll('.sd-ws-tabs .sd-tab').find(b => b.text().includes(label))
 const inspTab = (wrapper, label) => wrapper.findAll('.sd-insp-tabs .sd-tab').find(b => b.text().includes(label))
 
 async function showTab(wrapper, mode) {
@@ -342,15 +342,15 @@ describe('SmileDevDashboardView', () => {
     it('shows the real projects newest first, with db badge and counts', async () => {
       const wrapper = await mountDashboard()
       expect(cardNames(wrapper)).toEqual(['beta/main', 'alpha/main', 'beta/dev'])
-      expect(cards(wrapper)[0].find('.record-count').text()).toBe('7')
-      expect(cards(wrapper)[0].find('.error-dot').exists()).toBe(true)
-      expect(wrapper.find('.db-pill').text()).toBe('Local SQLite')
-      expect(wrapper.find('.db-pill.is-scope').text()).toBe('All repos')
+      expect(cards(wrapper)[0].find('.sd-record-count').text()).toBe('7')
+      expect(cards(wrapper)[0].find('.sd-error-dot').exists()).toBe(true)
+      expect(wrapper.find('.sd-db-pill').text()).toBe('Local SQLite')
+      expect(wrapper.find('.sd-db-pill.is-scope').text()).toBe('All repos')
     })
 
     it('counts real and testing projects and switches mode tabs', async () => {
       const wrapper = await mountDashboard()
-      expect(wrapper.findAll('.tab-count').map(s => s.text())).toEqual(['3', '1'])
+      expect(wrapper.findAll('.sd-tab-count').map(s => s.text())).toEqual(['3', '1'])
       await showTab(wrapper, 'test')
       expect(cardNames(wrapper)).toEqual(['gamma/main'])
     })
@@ -361,17 +361,17 @@ describe('SmileDevDashboardView', () => {
         finish = () => resolve([])
       })
       const wrapper = await mountDashboard()
-      expect(pane(wrapper, 'projects').find('.empty').text()).toBe('Loading…')
+      expect(pane(wrapper, 'projects').find('.sd-empty').text()).toBe('Loading…')
       finish()
       await flushPromises()
-      expect(pane(wrapper, 'projects').find('.empty').text()).toBe('No real data yet.')
+      expect(pane(wrapper, 'projects').find('.sd-empty').text()).toBe('No real data yet.')
 
       routes.projects = async () => {
         throw new Error('Network down')
       }
       await wrapper.find('button[title="Refresh"]').trigger('click')
       await flushPromises()
-      expect(pane(wrapper, 'projects').find('.empty').text()).toBe('Network down')
+      expect(pane(wrapper, 'projects').find('.sd-empty').text()).toBe('Network down')
 
       routes.projects = async () => PROJECTS
       await wrapper.find('button[title="Refresh"]').trigger('click')
@@ -384,13 +384,13 @@ describe('SmileDevDashboardView', () => {
     it('groups by branch, user, and repo', async () => {
       const wrapper = await mountDashboard()
       await groupBy(wrapper, 'branch')
-      expect(wrapper.findAll('.group-label').map(g => g.text())).toEqual(['dev', 'main'])
+      expect(wrapper.findAll('.sd-group-label').map(g => g.text())).toEqual(['dev', 'main'])
       await groupBy(wrapper, 'user')
-      expect(wrapper.findAll('.group-label').map(g => g.text())).toEqual(['adam', 'zoe'])
+      expect(wrapper.findAll('.sd-group-label').map(g => g.text())).toEqual(['adam', 'zoe'])
       await groupBy(wrapper, 'repo')
-      expect(wrapper.findAll('.group-label').map(g => g.text())).toEqual(['alpha', 'beta'])
+      expect(wrapper.findAll('.sd-group-label').map(g => g.text())).toEqual(['alpha', 'beta'])
       await groupBy(wrapper, 'updated')
-      expect(wrapper.findAll('.group-label')).toHaveLength(0)
+      expect(wrapper.findAll('.sd-group-label')).toHaveLength(0)
     })
 
     it('filters projects by search term and reports no matches', async () => {
@@ -399,14 +399,14 @@ describe('SmileDevDashboardView', () => {
       await input.setValue('ZOE')
       expect(cardNames(wrapper)).toEqual(['alpha/main'])
       await input.setValue('nope')
-      expect(pane(wrapper, 'projects').find('.empty').text()).toBe('No projects match “nope”.')
+      expect(pane(wrapper, 'projects').find('.sd-empty').text()).toBe('No projects match “nope”.')
     })
   })
 
   describe('overview, errors, and export tabs', () => {
     it('renders KPI cards, compact charts, and route duration switcher on project selection', async () => {
       const wrapper = await mountDashboard()
-      expect(wrapper.find('.workspace-empty').exists()).toBe(true)
+      expect(wrapper.find('.sd-workspace-empty').exists()).toBe(true)
 
       await cards(wrapper)[0].trigger('click')
       await flushPromises()
@@ -574,23 +574,23 @@ describe('SmileDevDashboardView', () => {
       const wrapper = await mountDashboard()
       await openParticipants(wrapper, 0)
       expect(records(wrapper)).toHaveLength(3)
-      const rec2Tags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.rec-tag').map(t => t.text())
+      const rec2Tags = records(wrapper).find(r => r.text().includes('rec-2')).findAll('.sd-rec-tag').map(t => t.text())
       expect(rec2Tags).toEqual(['Oversize', '2 err', 'Bot flag (3)'])
 
       // Status filter: flagged only & errors only
       await wrapper.find('select[aria-label="Filter by status"]').setValue('flagged')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-2'])
       await wrapper.find('select[aria-label="Filter by status"]').setValue('errors')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-2'])
 
       // Reset filter and sort by size (rec-3 has 1.5 MB)
       await wrapper.find('select[aria-label="Filter by status"]').setValue('all')
       await wrapper.find('select[aria-label="Sort participants"]').setValue('size')
-      expect(records(wrapper)[0].find('.rec-id').text()).toBe('rec-3')
+      expect(records(wrapper)[0].find('.sd-rec-id').text()).toBe('rec-3')
 
       // Search filter
       await wrapper.find('input[placeholder="Filter ID or service…"]').setValue('prolific')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec/1'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec/1'])
 
       // Click encoded participant ID
       await records(wrapper)[0].trigger('click')
@@ -629,29 +629,29 @@ describe('SmileDevDashboardView', () => {
       await wrapper.find('button[title="Refresh"]').trigger('click')
       await flushPromises()
       const rec1Row = records(wrapper).find(r => r.text().includes('rec/1'))
-      const rec1Tags = rec1Row.findAll('.rec-tag').map(t => t.text())
+      const rec1Tags = rec1Row.findAll('.sd-rec-tag').map(t => t.text())
       expect(rec1Tags).toContain('Bot flag')
       expect(rec1Tags).toContain('Tool use')
-      expect(rec1Row.find('.rec-device').text()).toBe('Desktop')
+      expect(rec1Row.find('.sd-rec-device').text()).toBe('Desktop')
       const rec2Row = records(wrapper).find(r => r.text().includes('rec-2'))
-      const rec2ScreenTags = rec2Row.findAll('.rec-tag').map(t => t.text())
-      expect(rec2Row.find('.rec-device.is-mobile').text()).toBe('Mobile')
+      const rec2ScreenTags = rec2Row.findAll('.sd-rec-tag').map(t => t.text())
+      expect(rec2Row.find('.sd-rec-device.is-mobile').text()).toBe('Mobile')
       expect(rec2ScreenTags).toContain('Webdriver')
       expect(rec2ScreenTags).toContain('AI use')
       expect(rec2ScreenTags).toContain('Assistive tech')
-      expect(records(wrapper).find(r => r.text().includes('rec-3')).find('.rec-device').text()).toBe('TV')
+      expect(records(wrapper).find(r => r.text().includes('rec-3')).find('.sd-rec-device').text()).toBe('TV')
 
       const deviceSelect = wrapper.find('select[aria-label="Filter by device or screening"]')
       await deviceSelect.setValue('mobile')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-2'])
       await deviceSelect.setValue('tv_other')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-3'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-3'])
       await deviceSelect.setValue('webdriver')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-2'])
       await deviceSelect.setValue('ai_tools')
-      expect(records(wrapper).map(r => r.find('.rec-id').text()).sort()).toEqual(['rec-2', 'rec/1'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text()).sort()).toEqual(['rec-2', 'rec/1'])
       await deviceSelect.setValue('assistive')
-      expect(records(wrapper).map(r => r.find('.rec-id').text())).toEqual(['rec-2'])
+      expect(records(wrapper).map(r => r.find('.sd-rec-id').text())).toEqual(['rec-2'])
       await deviceSelect.setValue('all')
     })
 
@@ -686,7 +686,7 @@ describe('SmileDevDashboardView', () => {
       await inspTab(wrapper, 'Summary').trigger('click')
 
       // Clicking the "Bot flag" pill in the participant list jumps directly to Telemetry & Signals
-      const botPill = records(wrapper).find(r => r.text().includes('rec-2')).find('.rec-tag.is-clickable')
+      const botPill = records(wrapper).find(r => r.text().includes('rec-2')).find('.sd-rec-tag.is-clickable')
       await botPill.trigger('click')
       await flushPromises()
       expect(inspTab(wrapper, 'Telemetry & Signals').attributes('data-state')).toBe('active')
@@ -841,9 +841,9 @@ describe('SmileDevDashboardView', () => {
 
       // Raw JSON tab (data and resume toggle)
       await inspTab(wrapper, 'Raw JSON').trigger('click')
-      expect(wrapper.find('pre.json-view').text()).toContain('"arm": "A"')
+      expect(wrapper.find('pre.sd-json-view').text()).toContain('"arm": "A"')
       await wrapper.findAll('.sd-json-bar .sd-seg-btn')[1].trigger('click')
-      expect(wrapper.find('pre.json-view').text()).toContain('"view": "task"')
+      expect(wrapper.find('pre.sd-json-view').text()).toContain('"view": "task"')
 
       // Two-step delete
       await wrapper.find('button[title="Delete participant"]').trigger('click')
@@ -865,7 +865,7 @@ describe('SmileDevDashboardView', () => {
       expect(wrapper.text()).toContain('Stats down')
 
       await wsTab(wrapper, 'Participants').trigger('click')
-      expect(pane(wrapper, 'records').find('.empty').text()).toBe('Forbidden')
+      expect(pane(wrapper, 'records').find('.sd-empty').text()).toBe('Forbidden')
     })
 
     it('covers sorting, status filters, mode switching, private data errors/hide, copy, and delete cancel/error', async () => {
@@ -883,7 +883,7 @@ describe('SmileDevDashboardView', () => {
       await filterSel.setValue('done')
       expect(records(wrapper)).toHaveLength(1)
       await filterSel.setValue('not_consented')
-      expect(pane(wrapper, 'records').find('.empty').text()).toBe('No records match the current filter.')
+      expect(pane(wrapper, 'records').find('.sd-empty').text()).toBe('No records match the current filter.')
       await filterSel.setValue('all')
 
       // Open record, copy ID, toggle private data error + hide, cancel delete, then fail delete
@@ -921,7 +921,7 @@ describe('SmileDevDashboardView', () => {
 
       // Mode switch clears selection
       await showTab(wrapper, 'test')
-      expect(wrapper.find('.workspace-empty').exists()).toBe(true)
+      expect(wrapper.find('.sd-workspace-empty').exists()).toBe(true)
     })
 
     it('renders empty states in Overview, Errors & Logs, and handles minimal flat participant records', async () => {
@@ -1010,7 +1010,7 @@ describe('SmileDevDashboardView', () => {
       })
       expect(staleProj.store.dev.dashboardProject).toBeNull()
       expect(staleProj.store.dev.dashboardRecord).toBeNull()
-      expect(staleProj.find('.workspace-empty').exists()).toBe(true)
+      expect(staleProj.find('.sd-workspace-empty').exists()).toBe(true)
 
       const staleRec = await mountDashboard({
         dashboardMode: 'live',

@@ -164,7 +164,7 @@ describe('SmileDevNavBar', () => {
       await flushPromises()
       expect(notification().props()).toMatchObject({ show: true, command: 'Ctrl + A', type: 'error' })
       expect(notification().find('kbd').text()).toBe('Ctrl + A')
-      expect(notification().find('.action-text').text()).not.toBe('')
+      expect(notification().find('.sd-action-text').text()).not.toBe('')
 
       await vi.advanceTimersByTimeAsync(1400)
       expect(notification().props('show')).toBe(true)

@@ -146,20 +146,27 @@ describe('presentation layout', () => {
   it('says the route was not found for an address the timeline does not have', async () => {
     const { wrapper } = mountLayout(PresentationLayout, { routeName: undefined })
     await nextTick()
-    expect(wrapper.find('.not-found-title').text()).toBe('Route Not Found')
-    expect(wrapper.find('.not-found-message code').text()).toBe('/some/address')
+    expect(wrapper.find('.sd-not-found-title').text()).toBe('Route Not Found')
+    expect(wrapper.find('.sd-not-found-message code').text()).toBe('/some/address')
     expect(wrapper.find('#page').exists()).toBe(false)
     // The bar stays, to get out
     expect(stub(wrapper, 'presentation-navbar').exists()).toBe(true)
   })
 
-  it('puts the dev tools\' palette on <html>', () => {
-    mountLayout(PresentationLayout, {
+  it('scopes the dev palette to the toolbar and puts the presentation mode on <html>', () => {
+    const { wrapper } = mountLayout(PresentationLayout, {
       setup: (s) => {
         s.dev.devPalette = 'github'
+        s.dev.globalColorMode = 'dark'
       },
     })
-    expect(vi.mocked(useHead).mock.calls[0][0].htmlAttrs['data-sd-palette'].value).toBe('github')
+    const htmlAttrs = vi.mocked(useHead).mock.calls[0][0].htmlAttrs
+    expect(htmlAttrs['data-sd-palette']).toBeUndefined()
+    expect(htmlAttrs.class.value).toBe('dark')
+    const toolbar = wrapper.find('.sd-toolbar.sd-root')
+    expect(toolbar.attributes('data-sd-palette')).toBe('github')
+    expect(toolbar.attributes('data-sd-mode')).toBe('dark')
+    expect(toolbar.classes()).toContain('dark')
   })
 })
 
@@ -181,13 +188,25 @@ describe('development layout', () => {
     expect(stub(wrapper, 'toaster').exists()).toBe(true)
   })
 
-  it('puts the dev tools\' palette on <html>', async () => {
-    await mountDev({
+  it('scopes the dev theme to .sd-root containers and puts the experiment mode on <html>', async () => {
+    const { wrapper, store } = await mountDev({
       setup: (s) => {
         s.dev.devPalette = 'github'
+        s.dev.globalColorMode = 'dark'
+        s.dev.experimentColorMode = 'light'
       },
     })
-    expect(vi.mocked(useHead).mock.calls[0][0].htmlAttrs['data-sd-palette'].value).toBe('github')
+    const htmlAttrs = vi.mocked(useHead).mock.calls[0][0].htmlAttrs
+    expect(htmlAttrs['data-sd-palette']).toBeUndefined()
+    expect(htmlAttrs.class.value).toBe('light')
+    const toolbar = wrapper.find('.sd-toolbar.sd-root')
+    expect(toolbar.attributes('data-sd-palette')).toBe('github')
+    expect(toolbar.attributes('data-sd-mode')).toBe('dark')
+    expect(toolbar.classes()).toContain('dark')
+    // Switching to inline presentation mode lets <html> follow the presentation mode
+    store.dev.mainView = 'presentation'
+    await nextTick()
+    expect(htmlAttrs.class.value).toBe('dark')
   })
 
   describe('developer mode', () => {
@@ -208,8 +227,8 @@ describe('development layout', () => {
 
     it('says the route was not found for an address the timeline does not have, and keeps the toolbar', async () => {
       const { wrapper } = await mountDev({ routeName: undefined })
-      expect(wrapper.find('.not-found-title').text()).toBe('Route Not Found')
-      expect(wrapper.find('.not-found-message code').text()).toBe('/some/address')
+      expect(wrapper.find('.sd-not-found-title').text()).toBe('Route Not Found')
+      expect(wrapper.find('.sd-not-found-message code').text()).toBe('/some/address')
       expect(stub(wrapper, 'device').exists()).toBe(false)
       expect(stub(wrapper, 'dev-navbar').exists()).toBe(true)
     })

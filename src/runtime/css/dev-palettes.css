@@ -2,14 +2,14 @@
    palettes there and rerun it (node scripts/dev-palettes.js).
 
    Each palette replaces the default palette's primitives (--sd-p-*, in
-   dev-theme.css) when the dev tools pick it (data-sd-palette on <html>).
-   Hues keep the palette's own hue and chroma; their lightness is adjusted
-   to read as text on the palette's surfaces. The "local" stripes keep the
-   default caution yellow. */
+   dev-theme.css) on dev-scoped containers (.sd-root / [data-sd-mode] with
+   data-sd-palette). Hues keep the palette's own hue and chroma; their
+   lightness is adjusted to read as text on the palette's surfaces. The
+   "local" stripes keep the default caution yellow. */
 
 /* GitHub */
-[data-sd-palette='github'].light,
-[data-sd-palette='github'] .light {
+.sd-root[data-sd-palette='github'].light,
+[data-sd-palette='github'][data-sd-mode='light'] {
   --sd-p-bg: oklch(1.000 0.000 89.9);
   --sd-p-surface: oklch(0.978 0.003 247.9);
   --sd-p-surface-2: oklch(0.947 0.007 247.9);
@@ -37,8 +37,8 @@
   --sd-p-tile-pink: color-mix(in oklab, var(--sd-p-pink) 22%, var(--sd-p-bg));
 }
 
-[data-sd-palette='github'].dark,
-[data-sd-palette='github'] .dark {
+.sd-root[data-sd-palette='github'].dark,
+[data-sd-palette='github'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.176 0.014 258.4);
   --sd-p-surface: oklch(0.220 0.018 255.7);
   --sd-p-surface-2: oklch(0.274 0.018 251.9);
@@ -67,8 +67,8 @@
 }
 
 /* Nord */
-[data-sd-palette='nord'].light,
-[data-sd-palette='nord'] .light {
+.sd-root[data-sd-palette='nord'].light,
+[data-sd-palette='nord'][data-sd-mode='light'] {
   --sd-p-bg: oklch(0.951 0.007 260.7);
   --sd-p-surface: oklch(0.933 0.010 261.8);
   --sd-p-surface-2: oklch(0.899 0.016 262.7);
@@ -96,8 +96,8 @@
   --sd-p-tile-pink: color-mix(in oklab, var(--sd-p-pink) 22%, var(--sd-p-bg));
 }
 
-[data-sd-palette='nord'].dark,
-[data-sd-palette='nord'] .dark {
+.sd-root[data-sd-palette='nord'].dark,
+[data-sd-palette='nord'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.324 0.023 264.2);
   --sd-p-surface: oklch(0.379 0.029 266.5);
   --sd-p-surface-2: oklch(0.416 0.032 264.1);
@@ -126,8 +126,8 @@
 }
 
 /* Solarized */
-[data-sd-palette='solarized'].light,
-[data-sd-palette='solarized'] .light {
+.sd-root[data-sd-palette='solarized'].light,
+[data-sd-palette='solarized'][data-sd-mode='light'] {
   --sd-p-bg: oklch(0.974 0.026 90.1);
   --sd-p-surface: oklch(0.931 0.026 92.4);
   --sd-p-surface-2: oklch(0.897 0.029 91.7);
@@ -155,8 +155,8 @@
   --sd-p-tile-pink: color-mix(in oklab, var(--sd-p-pink) 22%, var(--sd-p-bg));
 }
 
-[data-sd-palette='solarized'].dark,
-[data-sd-palette='solarized'] .dark {
+.sd-root[data-sd-palette='solarized'].dark,
+[data-sd-palette='solarized'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.267 0.049 219.8);
   --sd-p-surface: oklch(0.309 0.052 219.7);
   --sd-p-surface-2: oklch(0.350 0.058 222.1);
@@ -185,8 +185,8 @@
 }
 
 /* Catppuccin */
-[data-sd-palette='catppuccin'].light,
-[data-sd-palette='catppuccin'] .light {
+.sd-root[data-sd-palette='catppuccin'].light,
+[data-sd-palette='catppuccin'][data-sd-mode='light'] {
   --sd-p-bg: oklch(0.958 0.006 264.5);
   --sd-p-surface: oklch(0.933 0.009 264.5);
   --sd-p-surface-2: oklch(0.906 0.012 264.5);
@@ -214,8 +214,8 @@
   --sd-p-tile-pink: color-mix(in oklab, var(--sd-p-pink) 22%, var(--sd-p-bg));
 }
 
-[data-sd-palette='catppuccin'].dark,
-[data-sd-palette='catppuccin'] .dark {
+.sd-root[data-sd-palette='catppuccin'].dark,
+[data-sd-palette='catppuccin'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.243 0.030 283.9);
   --sd-p-surface: oklch(0.216 0.025 284.1);
   --sd-p-surface-2: oklch(0.324 0.032 282.0);
@@ -244,8 +244,8 @@
 }
 
 /* Everforest */
-[data-sd-palette='everforest'].light,
-[data-sd-palette='everforest'] .light {
+.sd-root[data-sd-palette='everforest'].light,
+[data-sd-palette='everforest'][data-sd-mode='light'] {
   --sd-p-bg: oklch(0.974 0.026 90.1);
   --sd-p-surface: oklch(0.952 0.031 98.9);
   --sd-p-surface-2: oklch(0.910 0.030 98.5);
@@ -274,8 +274,8 @@
   --sd-p-reading: color-mix(in oklab, oklch(1 0 0) 60%, var(--sd-p-bg));
 }
 
-[data-sd-palette='everforest'].dark,
-[data-sd-palette='everforest'] .dark {
+.sd-root[data-sd-palette='everforest'].dark,
+[data-sd-palette='everforest'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.324 0.015 240.4);
   --sd-p-surface: oklch(0.296 0.013 239.0);
   --sd-p-surface-2: oklch(0.360 0.017 227.1);
@@ -304,8 +304,8 @@
 }
 
 /* London */
-[data-sd-palette='london'].light,
-[data-sd-palette='london'] .light {
+.sd-root[data-sd-palette='london'].light,
+[data-sd-palette='london'][data-sd-mode='light'] {
   --sd-p-bg: oklch(0.950 0.016 86.4);
   --sd-p-surface: oklch(0.908 0.021 85.9);
   --sd-p-surface-2: oklch(0.869 0.026 84.6);
@@ -333,8 +333,8 @@
   --sd-p-tile-pink: color-mix(in oklab, var(--sd-p-pink) 22%, var(--sd-p-bg));
 }
 
-[data-sd-palette='london'].dark,
-[data-sd-palette='london'] .dark {
+.sd-root[data-sd-palette='london'].dark,
+[data-sd-palette='london'][data-sd-mode='dark'] {
   --sd-p-bg: oklch(0.251 0.025 246.4);
   --sd-p-surface: oklch(0.218 0.022 248.9);
   --sd-p-surface-2: oklch(0.321 0.029 242.9);

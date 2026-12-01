@@ -180,6 +180,6 @@ describe('CurrentViewPanel', () => {
 
   it('is at the top of the side bar', () => {
     mountOn(task(), null, SmileDevSideBar)
-    expect(wrapper.find('.sidebar-container').element.firstElementChild.classList.contains('sd-view-info')).toBe(true)
+    expect(wrapper.find('.sd-sidebar-container').element.firstElementChild.classList.contains('sd-view-info')).toBe(true)
   })
 })

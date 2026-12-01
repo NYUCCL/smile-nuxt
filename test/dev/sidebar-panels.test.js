@@ -364,7 +364,7 @@ describe('SmileDevSideBar', () => {
 
   it('has the settings, the data progress and the study info under every tab', () => {
     mountSideBar('db')
-    const footer = wrapper.find('.sidebar-footer')
+    const footer = wrapper.find('.sd-sidebar-footer')
     expect(footer.findComponent(ConfigurationVariablesPanel).exists()).toBe(true)
     expect(footer.findComponent(AppProgressPanel).exists()).toBe(true)
     expect(footer.findComponent(StudyInfoPanel).text()).toContain('memory-study')

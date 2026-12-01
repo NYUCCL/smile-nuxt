@@ -1,5 +1,6 @@
 <script setup>
 import { computed, defineAsyncComponent, ref, onMounted } from 'vue'
+import { useHead } from '#imports'
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 
@@ -13,7 +14,8 @@ import BuildConfigView from '#smile-dev/buildconfig/BuildConfigView.vue'
 import SmileDevDashboardView from '#smile-dev/dashboard/SmileDevDashboardView.vue'
 import useAPI from '../composables/useAPI'
 import useWindowSizer from '#smile-composables/useWindowSizer'
-import { applyDevPalette } from '#smile-composables/useDevPalette'
+import { useSmileColorMode } from '#smile-composables/useColorMode'
+import { useDevTheme } from '#smile-composables/useDevPalette'
 import DevScope from '#smile-dev/DevScope.vue'
 
 const api = useAPI()
@@ -46,8 +48,15 @@ const isRouteNotFound = computed(() => {
   return mounted.value && api.currentRouteName() === undefined
 })
 
-// The dev tools' palette, on <html> (only the dev tools' colors use it)
-applyDevPalette()
+// Dev tools theme stays scoped to .sd-root / [data-sd-mode] elements, off <html>.
+// <html> carries the experiment preview's mode (or presentation mode's mode when
+// inline presentation is open) so portaled UI from the preview inherits it natively.
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
+const { state: experimentMode } = useSmileColorMode('experiment')
+const htmlColorMode = computed(() =>
+  api.store.dev.mainView === 'presentation' ? devMode.value : experimentMode.value,
+)
+useHead({ htmlAttrs: { class: htmlColorMode } })
 </script>
 
 <template>
@@ -57,7 +66,7 @@ applyDevPalette()
       close-button
       position="top-left"
       :rich-colors="true"
-      class="custom-toaster"
+      class="sd-custom-toaster"
     />
 
     <!-- The `:` command palette (dev server only) -->
@@ -81,7 +90,7 @@ applyDevPalette()
       <!-- Main content area -->
       <SidebarInset class="min-w-0 overflow-hidden">
         <!-- Main app container for developer mode -->
-        <div class="app-container">
+        <div class="sd-app-container">
           <!-- Presentation Mode - inline (shares DOM and store for dark mode sync) -->
           <SmileDevPresentationView
             v-if="api.store.dev.mainView === 'presentation'"
@@ -106,34 +115,41 @@ applyDevPalette()
           <template v-else>
             <!-- Top toolbar with navigation controls -->
             <DevScope>
-              <div class="toolbar sd-root">
+              <div
+                class="sd-toolbar sd-root"
+                :class="devMode"
+                v-bind="devThemeAttrs"
+              >
                 <DevNavBar />
               </div>
             </DevScope>
 
             <!-- Middle row - content and sidebar -->
-            <div class="content-wrapper">
+            <div class="sd-content-wrapper">
               <!-- Main content area with console -->
-              <div class="content-and-console">
-                <!-- Main content - scrollable experiment container -->
-                <div class="main-content @container bg-sd-stage text-foreground relative">
+              <div class="sd-content-and-console">
+                <!-- Main content - scrollable experiment container (stage carries dev tokens via data-sd-mode without .sd-root or .light/.dark) -->
+                <div
+                  class="sd-main-content @container bg-sd-stage text-foreground relative"
+                  v-bind="devThemeAttrs"
+                >
                   <!-- Loading state -->
                   <div
                     v-if="isLoading"
-                    class="loading-container"
+                    class="sd-loading-container text-sd-text"
                   >
-                    <div class="loading-spinner" />
+                    <div class="sd-loading-spinner" />
                     <p>Loading...</p>
                   </div>
                   <!-- Route not found -->
                   <div
                     v-else-if="isRouteNotFound"
-                    class="loading-container"
+                    class="sd-loading-container text-sd-text"
                   >
-                    <p class="not-found-title">
+                    <p class="sd-not-found-title">
                       Route Not Found
                     </p>
-                    <p class="not-found-message">
+                    <p class="sd-not-found-message">
                       The path <code>{{ api.route.path }}</code> is not registered in the timeline.
                     </p>
                   </div>
@@ -159,10 +175,12 @@ applyDevPalette()
                 </div>
 
                 <!-- Bottom console - can be toggled -->
-                <Transition name="console-slide">
+                <Transition name="sd-console-slide">
                   <div
                     v-if="api.store.dev.showConsoleBar"
-                    class="console sd-root"
+                    class="sd-console sd-root"
+                    :class="devMode"
+                    v-bind="devThemeAttrs"
                   >
                     <DevScope>
                       <DevConsole />
@@ -172,10 +190,12 @@ applyDevPalette()
               </div>
 
               <!-- Sidebar - can be toggled, transitions in/out -->
-              <Transition name="sidebar-slide">
+              <Transition name="sd-sidebar-slide">
                 <div
                   v-if="api.store.dev.showSideBar"
-                  class="sidebar sd-root"
+                  class="sd-sidebar sd-root"
+                  :class="devMode"
+                  v-bind="devThemeAttrs"
                 >
                   <DevScope>
                     <DevSideBar />
@@ -192,12 +212,12 @@ applyDevPalette()
 
 <style>
 /* Toast notification positioning */
-.custom-toaster {
+.sd-custom-toaster {
   --toast-offset-x: 60px;
   --toast-offset-y: 50px;
 }
 
-.custom-toaster {
+.sd-custom-toaster {
   top: var(--toast-offset-y) !important;
   left: var(--toast-offset-x) !important;
 }
@@ -212,7 +232,7 @@ applyDevPalette()
 
 <style scoped>
 /* Main app container */
-.app-container {
+.sd-app-container {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -222,7 +242,7 @@ applyDevPalette()
 
 /* Docs mode container */
 /* Developer mode layout */
-.toolbar {
+.sd-toolbar {
   margin-top: auto;
   margin-bottom: auto;
   height: 36px;
@@ -230,14 +250,14 @@ applyDevPalette()
   background-color: var(--sd-bar);
 }
 
-.content-wrapper {
+.sd-content-wrapper {
   display: flex;
   flex: 1;
   overflow: hidden;
   width: 100%;
 }
 
-.content-and-console {
+.sd-content-and-console {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -246,7 +266,7 @@ applyDevPalette()
   overflow: hidden;
 }
 
-.main-content {
+.sd-main-content {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -256,7 +276,7 @@ applyDevPalette()
   min-width: 0;
 }
 
-.sidebar {
+.sd-sidebar {
   flex: 0 0 300px;
   height: 100%;
   overflow-y: auto;
@@ -264,7 +284,7 @@ applyDevPalette()
   background-color: var(--sd-bg);
 }
 
-.console {
+.sd-console {
   height: v-bind(height_pct);
   width: 100%;
   background-color: var(--sd-bg);
@@ -276,30 +296,30 @@ applyDevPalette()
 }
 
 /* Transition effects */
-.sidebar-slide-enter-active,
-.sidebar-slide-leave-active {
+.sd-sidebar-slide-enter-active,
+.sd-sidebar-slide-leave-active {
   transition: all 0.3s ease-in-out;
 }
 
-.sidebar-slide-enter-from,
-.sidebar-slide-leave-to {
+.sd-sidebar-slide-enter-from,
+.sd-sidebar-slide-leave-to {
   flex: 0 0 0px;
   width: 0px;
   overflow: hidden;
 }
 
-.console-slide-enter-active,
-.console-slide-leave-active {
+.sd-console-slide-enter-active,
+.sd-console-slide-leave-active {
   transition: height 0.3s ease-in-out;
 }
 
-.console-slide-enter-from,
-.console-slide-leave-to {
+.sd-console-slide-enter-from,
+.sd-console-slide-leave-to {
   height: 0;
 }
 
 /* Loading styles */
-.loading-container {
+.sd-loading-container {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -308,7 +328,7 @@ applyDevPalette()
   min-height: 200px;
 }
 
-.loading-spinner {
+.sd-loading-spinner {
   width: 40px;
   height: 40px;
   border: 4px solid var(--sd-spinner-track);
@@ -327,19 +347,19 @@ applyDevPalette()
   }
 }
 
-.not-found-title {
+.sd-not-found-title {
   font-size: 1.25rem;
   font-weight: 600;
   margin-bottom: 8px;
   color: var(--destructive);
 }
 
-.not-found-message {
+.sd-not-found-message {
   color: var(--sd-text-muted);
   font-size: 0.875rem;
 }
 
-.not-found-message code {
+.sd-not-found-message code {
   background-color: var(--sd-chrome);
   padding: 2px 6px;
   border-radius: 4px;

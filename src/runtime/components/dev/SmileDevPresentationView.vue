@@ -5,13 +5,12 @@ import DevScope from './DevScope.vue'
 import PresentationModeView from '../builtins/PresentationModeView.vue'
 import useSmileStore from '../../stores/smilestore'
 import useAPI from '../../composables/useAPI'
-import { useSmileColorMode } from '../../composables/useColorMode'
+import { useDevTheme } from '../../composables/useDevPalette'
 
 const store = useSmileStore()
 useAPI()
 
-// Ensure global color mode watcher is active so dark/light syncs with the dev sidebar
-useSmileColorMode('global')
+const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 
 const timelineReady = ref(false)
 
@@ -36,24 +35,32 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="presentation-container bg-background">
+  <div
+    class="sd-presentation-container bg-background"
+    :class="devMode"
+  >
     <!-- Top toolbar with presentation navigation -->
     <DevScope>
-      <div class="toolbar sd-root">
+      <div
+        class="sd-toolbar sd-root"
+        :class="devMode"
+        v-bind="devThemeAttrs"
+      >
         <PresentationNavBar hide-dark-mode />
       </div>
     </DevScope>
 
     <!-- Content area -->
-    <div class="content-wrapper">
-      <div class="content-and-console">
-        <div class="main-content @container bg-background text-foreground">
+    <div class="sd-content-wrapper">
+      <div class="sd-content-and-console">
+        <div class="sd-main-content @container bg-background text-foreground">
           <!-- Loading state -->
           <div
             v-if="isLoading"
-            class="loading-container"
+            class="sd-loading-container"
+            v-bind="devThemeAttrs"
           >
-            <div class="loading-spinner" />
+            <div class="sd-loading-spinner" />
             <p>Loading...</p>
           </div>
           <!-- Presentation home (root view) -->
@@ -69,7 +76,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.presentation-container {
+.sd-presentation-container {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -77,7 +84,7 @@ onMounted(() => {
   width: 100%;
 }
 
-.toolbar {
+.sd-toolbar {
   margin-top: auto;
   margin-bottom: auto;
   height: 36px;
@@ -85,14 +92,14 @@ onMounted(() => {
   background-color: var(--sd-bar);
 }
 
-.content-wrapper {
+.sd-content-wrapper {
   display: flex;
   flex: 1;
   overflow: hidden;
   width: 100%;
 }
 
-.content-and-console {
+.sd-content-and-console {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -101,7 +108,7 @@ onMounted(() => {
   overflow: hidden;
 }
 
-.main-content {
+.sd-main-content {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -111,7 +118,7 @@ onMounted(() => {
   min-width: 0;
 }
 
-.loading-container {
+.sd-loading-container {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -120,7 +127,7 @@ onMounted(() => {
   min-height: 200px;
 }
 
-.loading-spinner {
+.sd-loading-spinner {
   width: 40px;
   height: 40px;
   border: 4px solid var(--sd-spinner-track);

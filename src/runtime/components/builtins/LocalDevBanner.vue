@@ -11,9 +11,11 @@
 import { nextTick } from 'vue'
 import { BugPlay, Zap } from 'lucide-vue-next'
 import useAPI from '../../composables/useAPI'
+import { useParticipantColorMode } from '../../composables/useColorMode'
 
 const isDev = import.meta.dev
 const api = useAPI()
+const colorMode = useParticipantColorMode()
 
 // The dev tools open on the last view saved in the dev cookie (it could be
 // presentation mode), so pick developer mode before going there
@@ -28,7 +30,9 @@ async function openDevMode(event) {
 <template>
   <div
     v-if="isDev"
-    class="sd-local-pill"
+    class="sd-root sd-local-pill"
+    :class="colorMode"
+    :data-sd-mode="colorMode"
     role="toolbar"
     aria-label="Local dev server"
     tabindex="0"
