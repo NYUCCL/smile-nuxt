@@ -1,17 +1,19 @@
 # Plan: smile-lib — Reusable Trial Component Libraries
 
+> **Core runtime support & ecosystem convention:** See [plans/smile_lib_ecosystem.md](./smile_lib_ecosystem.md) and [NYUCCL/smile-nuxt#87](https://github.com/NYUCCL/smile-nuxt/issues/87) for the `defineSmileLib()` helper, discoverability convention, Tailwind v4 `@source` handling, view precedence (`project > smile-lib-* > built-in`), pnpm dependency handling, and the `nyuccl/smile-lib-template` blueprint. This document focuses on the component design and roadmap for the first real library, `@nyuccl/smile-lib-jspsych`.
+
 ## Overview
 
-Create an ecosystem of add-on packages (`smile-lib-*`) providing ready-made Vue
-components for common experiment paradigms. The first package,
-`smile-lib-jspsych`, would cover the same *behavioral territory* as popular
+Create an ecosystem of extension packages (`smile-lib-*`) providing ready-made Vue
+components for common experiment paradigms. The first real package,
+`@nyuccl/smile-lib-jspsych`, covers the same *behavioral territory* as popular
 jsPsych plugins — keyboard/button response collection, categorization with
-feedback, surveys, media playback — but implemented in SMILE's own idioms, not
-as a port of jsPsych's API.
+feedback, surveys, media playback — implemented in SMILE's own idioms rather
+than as a port of jsPsych's API.
 
-This plan covers the philosophical approach, architecture decisions, distribution
-strategy, concrete component designs, and scaling to a general `smile-lib-*`
-ecosystem.
+This plan covers the philosophical approach, concrete component designs,
+and implementation roadmap for `@nyuccl/smile-lib-jspsych` on top of the
+core `smile-lib-*` mechanics in [plans/smile_lib_ecosystem.md](./smile_lib_ecosystem.md).
 
 ---
 
@@ -582,12 +584,16 @@ No `v-html`, no HTML-in-strings, no loss of tooling.
 
 ## 6. Distribution Model
 
+See [plans/smile_lib_ecosystem.md](./smile_lib_ecosystem.md) and [#87](https://github.com/NYUCCL/smile-nuxt/issues/87) for the full runtime specification.
+
 ### Each library is its own independent package
 
 Every `smile-lib-*` is a standalone Nuxt module in its own repository, published
-to npm independently. It declares `@nyuccl/smile` as a **peer dependency** so
-it always works with the installed version of SMILE. Anyone — NYUCCL, other
-labs, individual researchers — can create and publish a `smile-lib-*` package.
+to npm independently and wired with `defineSmileLib()` from `@nyuccl/smile-nuxt`.
+It declares `@nyuccl/smile-nuxt` as a **peer dependency** and tags itself with
+`"keywords": ["smile", "smile-nuxt", "smile-lib"]` (and GitHub topic `smile-lib`)
+for discoverability. Anyone — NYUCCL, other labs, individual researchers — can
+create and publish a `smile-lib-*` package.
 
 ```bash
 # Install a library
@@ -598,10 +604,11 @@ pnpm add @somelab/smile-lib-physics
 ```
 
 ```ts
-// nuxt.config.ts — just add to modules
+// nuxt.config.ts — add to standard Nuxt modules
 export default defineNuxtConfig({
   modules: [
-    '@nyuccl/smile',
+    '@pinia/nuxt',
+    '@nyuccl/smile-nuxt',
     '@nyuccl/smile-lib-jspsych',
     '@somelab/smile-lib-physics',
   ],
@@ -609,12 +616,12 @@ export default defineNuxtConfig({
 ```
 
 No monorepo, no central registry. npm *is* the registry. The convention is
-the package name and the Nuxt module structure.
+the package name (`smile-lib-*` or `@scope/smile-lib-*`), npm keywords, and the
+`defineSmileLib()` module structure.
 
 ### Eject for customization
 
-Integrate with the `smile eject` command (issue #9) so researchers can copy any
-library component locally when they need to modify it:
+Post-v1: integrate with the `smile eject` command (issue [#9](https://github.com/NYUCCL/smile-nuxt/issues/9)) using the library manifest from [#87](https://github.com/NYUCCL/smile-nuxt/issues/87) so researchers can copy any library component locally when they need to modify it:
 
 ```bash
 npx smile eject KeyboardResponseTask    # copies from whichever lib provides it
@@ -622,27 +629,29 @@ npx smile eject KeyboardResponseTask    # copies from whichever lib provides it
 
 ### Package structure convention
 
-Every `smile-lib-*` follows this structure so the ecosystem is predictable:
+Every `smile-lib-*` follows this structure so `defineSmileLib()` auto-discovers
+components, global views, Tailwind `@source` paths, composables, and static assets:
 
-```
+```text
 smile-lib-example/
 ├── src/
-│   ├── module.ts                        # Nuxt module — registers components
-│   ├── runtime/
-│   │   ├── components/
-│   │   │   ├── atoms/                   # Layer 1: sub-components
-│   │   │   │   ├── SomeAtom.vue
-│   │   │   │   └── AnotherAtom.vue
-│   │   │   └── tasks/                   # Layer 2: full view components
-│   │   │       ├── SomeTask.vue
-│   │   │       └── AnotherTask.vue
-│   │   └── composables/                 # shared logic for this library
-│   │       └── useSomething.js
-│   └── index.ts
-├── package.json                         # peerDependencies: { "@nyuccl/smile": ">=0.2.0" }
+│   ├── module.ts                        # ~10 lines calling defineSmileLib()
+│   └── runtime/
+│       ├── components/                  # Layer 1: sub-components / atoms (auto-imported)
+│       │   ├── SomeAtom.vue
+│       │   └── AnotherAtom.vue
+│       ├── views/                       # Layer 2: full view components (global: true for design.js)
+│       │   ├── SomeTask.vue
+│       │   └── AnotherTask.vue
+│       ├── composables/                 # shared auto-imported composables (optional)
+│       │   └── useSomething.js
+│       ├── public/                      # static assets -> /_smile/libs/<slug>/ (optional)
+│       └── server/                      # Nitro server routes/utils (optional)
+├── package.json                         # keywords + peerDependencies: { "@nyuccl/smile-nuxt": ">=0.2.0" }
 ├── playground/                          # working example experiment
 │   ├── design.js
 │   └── nuxt.config.ts
+├── test/                                # Vitest + Playwright tests
 └── README.md
 ```
 
@@ -651,11 +660,13 @@ smile-lib-example/
 A library should:
 - Focus on a **coherent domain** (response collection, psychophysics, social
   games, etc.) — not try to be everything
-- Declare `@nyuccl/smile` as a peer dependency, not a regular dependency
-- Follow the two-layer pattern (atoms + tasks) where it makes sense
-- Include a `playground/` with a working example experiment
-- Use SMILE's conventions: `useViewAPI()`, stepper for trials, `api.recordPageData()`
-  for data, Tailwind for styling, slots for stimulus content
+- Use `defineSmileLib()` from `@nyuccl/smile-nuxt` and declare `@nyuccl/smile-nuxt`
+  as a peer dependency, not a regular dependency
+- Include `"keywords": ["smile", "smile-nuxt", "smile-lib"]` in `package.json`
+- Follow the two-layer pattern (`runtime/components/` atoms + `runtime/views/` tasks) where it makes sense
+- Include a `playground/` with a working example experiment and automated tests
+- Use SMILE's conventions: `useViewAPI()`, stepper for trials, `api.recordStep()` / `api.recordPageData()`
+  for data, `api.setAutofill()` for dev testing, Tailwind semantic tokens for styling, and slots for stimulus content
 
 ---
 
@@ -790,7 +801,7 @@ Matches SMILE's existing pattern (`AdvertisementView`, `WindowSizerView`).
 There is no monorepo. Each library is its own repo and npm package. The
 ecosystem grows organically — NYUCCL publishes a few foundational libraries,
 other labs publish domain-specific ones, and they all interoperate because
-they follow the same conventions and depend on `@nyuccl/smile`.
+they follow the same conventions and depend on `@nyuccl/smile-nuxt`.
 
 ```
 NYUCCL-maintained:
@@ -808,14 +819,14 @@ Community examples:
 
 ### How interoperability works
 
-All libraries depend on `@nyuccl/smile` as a peer dependency. SMILE provides:
+All libraries depend on `@nyuccl/smile-nuxt` as a peer dependency. SMILE provides:
 
 - **`useViewAPI()`** — auto-imported, the universal API for navigation, data
   recording, timing, stepper, keyboard/mouse input
 - **Stepper** — the trial iteration system
 - **Layout components** — `ConstrainedTaskWindow`, `ConstrainedPage`, etc.
 - **UI components** — `Button`, `Select`, `Input`, etc. (shadcn/Vue)
-- **Tailwind** — the styling system
+- **Tailwind** — the styling system (with automatic `@source` scanning for registered libraries via [#87](https://github.com/NYUCCL/smile-nuxt/issues/87))
 
 A library component from *any* publisher can use all of these because SMILE
 registers them globally via Nuxt auto-import. The library doesn't bundle or
@@ -824,8 +835,9 @@ re-export SMILE — it just uses it.
 ```json
 // package.json of any smile-lib-* package
 {
+  "keywords": ["smile", "smile-nuxt", "smile-lib"],
   "peerDependencies": {
-    "@nyuccl/smile": ">=0.2.0"
+    "@nyuccl/smile-nuxt": ">=0.2.0"
   }
 }
 ```
@@ -833,21 +845,17 @@ re-export SMILE — it just uses it.
 ### Composing multiple libraries
 
 Researchers can install multiple libraries and use them together in one
-experiment. Components from different libraries are all auto-imported and
-can be mixed freely in `design.js`:
+experiment. Full views placed in `runtime/views/` are registered globally at
+`priority: -1` (overridable by the project's local `components/`), so they can
+be referenced directly by string in `design.js` just like built-in views:
 
 ```js
-import { markRaw } from 'vue'
-import KeyboardResponseTask from '@nyuccl/smile-lib-jspsych/tasks/KeyboardResponseTask.vue'
-import TrustGame from '@somelab/smile-lib-social/tasks/TrustGame.vue'
-import NBackTask from '@somelab/smile-lib-memory/tasks/NBackTask.vue'
-
 export default function createTimeline(api) {
   const timeline = new Timeline(api)
   // ... consent, demographics ...
-  timeline.pushSeqView({ name: 'categorize', component: markRaw(KeyboardResponseTask), props: { ... } })
-  timeline.pushSeqView({ name: 'trust', component: markRaw(TrustGame), props: { ... } })
-  timeline.pushSeqView({ name: 'nback', component: markRaw(NBackTask), props: { ... } })
+  timeline.pushSeqView({ name: 'categorize', component: 'KeyboardResponseTask', props: { ... } })
+  timeline.pushSeqView({ name: 'trust', component: 'TrustGame', props: { ... } })
+  timeline.pushSeqView({ name: 'nback', component: 'NBackTask', props: { ... } })
   // ... debrief, thanks ...
   timeline.build()
   return timeline
@@ -870,7 +878,7 @@ If `smile-lib-core` exists, other libraries declare it as a regular dependency:
     "@nyuccl/smile-lib-core": "^0.1.0"
   },
   "peerDependencies": {
-    "@nyuccl/smile": ">=0.2.0"
+    "@nyuccl/smile-nuxt": ">=0.2.0"
   }
 }
 ```
@@ -880,12 +888,12 @@ If `smile-lib-core` exists, other libraries declare it as a regular dependency:
 To make it easy for anyone to create a `smile-lib-*`, provide a GitHub template
 repo (`nyuccl/smile-lib-template`) with:
 
-- Pre-configured `module.ts` with `addComponentsDir`
-- Example atom and task view
+- Pre-configured `src/module.ts` calling `defineSmileLib()`
+- Example atom (`runtime/components/`), task view (`runtime/views/`), composable, static asset, and third-party dependency demo
 - `playground/` with a working SMILE experiment
-- `package.json` with correct peer dependencies
+- `package.json` with `keywords` and `peerDependencies` on `@nyuccl/smile-nuxt`
 - README template explaining the conventions
-- CI setup for building and publishing
+- CI setup for building, testing, and publishing
 
 ```bash
 # Create a new library from the template
@@ -898,10 +906,6 @@ gh repo create my-lab/smile-lib-physics --template nyuccl/smile-lib-template
 
 ```js
 // design.js — a categorization experiment
-import { markRaw } from 'vue'
-import CategorizationTask from '@nyuccl/smile-lib-jspsych/tasks/CategorizationTask.vue'
-import KeyboardResponseTask from '@nyuccl/smile-lib-jspsych/tasks/KeyboardResponseTask.vue'
-
 export default function createTimeline(api) {
   const timeline = new Timeline(api)
 
@@ -910,7 +914,7 @@ export default function createTimeline(api) {
   // Practice block with feedback — trials are plain data
   timeline.pushSeqView({
     name: 'practice',
-    component: markRaw(CategorizationTask),
+    component: 'CategorizationTask',
     props: {
       choices: ['f', 'j'],
       showFeedback: true,
@@ -929,7 +933,7 @@ export default function createTimeline(api) {
   // Test block with images, no feedback
   timeline.pushSeqView({
     name: 'test',
-    component: markRaw(KeyboardResponseTask),
+    component: 'KeyboardResponseTask',
     props: {
       choices: ['f', 'j'],
       showFeedback: false,
@@ -993,9 +997,15 @@ no markup, no HTML strings.
 
 ## 12. Implementation Roadmap
 
+### Phase 0: Core runtime support in `@nyuccl/smile-nuxt` ([#87](https://github.com/NYUCCL/smile-nuxt/issues/87))
+- [ ] Export `defineSmileLib()` helper and order-independent registry in `src/module.ts`
+- [ ] Set priority chain `project (0) > smile-lib-* (-1) > built-ins (-2)` and promote local overrides of library views to `global: true`
+- [ ] Generate unified CSS entry with automatic Tailwind v4 `@source` directives for registered libraries (dev + build)
+- [ ] Support `aliasDeps`, `optimizeDeps`, `build.transpile`, and `/_smile/libs/<slug>/` static assets
+- [ ] Unit + integration tests and updated authoring docs
+
 ### Phase 1: Library template and first library
-- [ ] Create `nyuccl/smile-lib-template` — GitHub template repo with
-      pre-configured `module.ts`, example components, playground, CI
+- [ ] Create `nyuccl/smile-lib-template` — GitHub template repo using `defineSmileLib()`, with example atom, task view, third-party dep demo, static asset, `playground/`, Vitest + Playwright tests, and CI
 - [ ] Create `nyuccl/smile-lib-jspsych` from the template
 - [ ] Implement atoms: `KeyboardStimulus`, `ButtonStimulus`, `FixationCross`,
       `BlankScreen`, `FeedbackDisplay`
@@ -1016,9 +1026,9 @@ no markup, no HTML strings.
 - [ ] Decide whether `@nyuccl/smile-lib-core` is needed or if atoms are
       small enough to duplicate across libraries
 
-### Phase 4: Ecosystem enablement
-- [ ] Integrate with `smile eject` (issue #9) — eject components from any
-      installed `smile-lib-*`
-- [ ] Documentation: how to create a `smile-lib-*` package
+### Phase 4: Ecosystem enablement (post-v1)
+- [ ] Surface installed `smile-lib-*` docs in local Dev Tools Docs mode and agent docs
+- [ ] Record installed `smile-lib-*` versions in experiment metadata and Dev Tools info view
+- [ ] Integrate with `smile eject` ([#9](https://github.com/NYUCCL/smile-nuxt/issues/9)) and Dev Tools component origin chips ([#50](https://github.com/NYUCCL/smile-nuxt/issues/50), [#51](https://github.com/NYUCCL/smile-nuxt/issues/51))
 - [ ] Publish the template repo and announce to the community
-- [ ] Encourage other labs to publish domain-specific libraries
+- [ ] Add npm keyword (`smile-lib`) directory to the docs site
