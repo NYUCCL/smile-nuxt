@@ -18,6 +18,7 @@ import { provideDevScope } from '../../../composables/useDevScope'
 import { Button } from '../../ui/button'
 import DevModeLabel from '../navbar/DevModeLabel.vue'
 import DevScope from '../DevScope.vue'
+import DocsExampleViewer from './DocsExampleViewer.vue'
 import { docsJump } from '../palette/bus'
 import './docs-prose.css'
 
@@ -204,6 +205,33 @@ onMounted(async () => {
   load(known ? target : FIRST_PAGE, known ? jump?.hash || '' : '')
 })
 
+// Split rendered HTML around `<!--sd-example:{...}-->...<!--/sd-example-->`
+// markers so DocsExampleViewer mounts live Vue example components in place.
+const pageBlocks = computed(() => {
+  const html = page.value?.html || ''
+  if (!html) return []
+  const blocks = []
+  const re = /<!--sd-example:(\{[\s\S]*?\})-->([\s\S]*?)<!--\/sd-example-->/g
+  let last = 0
+  for (const match of html.matchAll(re)) {
+    if (match.index > last) {
+      blocks.push({ type: 'html', html: html.slice(last, match.index) })
+    }
+    try {
+      const meta = JSON.parse(match[1])
+      blocks.push({ type: 'example', ...meta, codeHtml: match[2].trim() })
+    }
+    catch {
+      blocks.push({ type: 'html', html: match[2] })
+    }
+    last = match.index + match[0].length
+  }
+  if (last < html.length) {
+    blocks.push({ type: 'html', html: html.slice(last) })
+  }
+  return blocks
+})
+
 // The palette's docs search while Docs mode is open
 watch(docsJump, (jump) => {
   if (!jump || !index.value) return
@@ -352,14 +380,34 @@ watch(docsJump, (jump) => {
                 >
                   {{ error }}
                 </p>
-                <!-- eslint-disable vue/no-v-html -- the module's own docs, rendered by server/dev/renderDocs.js -->
                 <article
                   class="sd-prose"
                   :class="{ 'sd-docs-loading': loading }"
                   data-testid="docs-page"
-                  v-html="page.html"
-                />
-                <!-- eslint-enable vue/no-v-html -->
+                >
+                  <template
+                    v-for="(block, idx) in pageBlocks"
+                    :key="`${shownPath}-${idx}`"
+                  >
+                    <DocsExampleViewer
+                      v-if="block.type === 'example'"
+                      :component="block.component"
+                      :name="block.name"
+                      :description="block.description"
+                      :height="block.height"
+                      :responsive="block.responsive"
+                      :preview-classes="block.previewClasses"
+                      :code-html="block.codeHtml"
+                      :initial-theme="devMode"
+                    />
+                    <!-- eslint-disable vue/no-v-html -- the module's own docs, rendered by server/dev/renderDocs.js -->
+                    <div
+                      v-else
+                      v-html="block.html"
+                    />
+                    <!-- eslint-enable vue/no-v-html -->
+                  </template>
+                </article>
 
                 <!-- Previous / next page, in sidebar order -->
                 <nav
@@ -407,7 +455,7 @@ watch(docsJump, (jump) => {
                       :data-docs-hash="h.id"
                       class="sd-docs-toc-link"
                       :class="[
-                        `docs-toc-${Math.min(h.level, 4)}`,
+                        `sd-docs-toc-${Math.min(h.level, 4)}`,
                         h.id === activeHeading ? 'sd-docs-toc-active text-sd-accent' : 'text-sd-text-muted hover:text-sd-text',
                       ]"
                       :aria-current="h.id === activeHeading ? 'location' : undefined"

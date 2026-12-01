@@ -50,7 +50,9 @@ vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>()
   return {
     ...fs,
-    existsSync: (path: string) => String(path).endsWith('docs/index.json') ? fsState.docs : fs.existsSync(path),
+    existsSync: (path: string) => String(path).endsWith('dist/docs/index.json')
+      ? fsState.docs
+      : String(path).endsWith('docs/index.json') ? false : fs.existsSync(path),
     readdirSync: (path: string, ...rest: never[]) => {
       if (fsState.unreadable && String(path) === fsState.unreadable) throw new Error('EACCES')
       return (fs.readdirSync as (..._args: unknown[]) => unknown)(path, ...rest)
@@ -585,5 +587,41 @@ describe('the list of public files, for patterns in a preload list (#30)', () =>
   it('a build does not watch', () => {
     const { hooks } = run({ nuxtOptions: { rootDir: PLAYGROUND } })
     expect(hooks['builder:watch']).toBeUndefined()
+  })
+})
+
+describe('live docs examples and dev Tailwind sources', () => {
+  const templates = () => vi.mocked(kit.addTemplate).mock.calls.map(c => c[0] as unknown as { filename: string, getContents: () => string })
+
+  it('auto-discovers dist/docs/examples/*.vue, expands <i-*> icons, and emits dev-only Tailwind sources in dev mode', () => {
+    run({ dev: true })
+    const all = templates()
+    const manifest = all.find(t => t.filename === 'smile-docs-examples.mjs')
+    expect(manifest).toBeDefined()
+    const manifestCode = manifest!.getContents()
+    expect(manifestCode).toContain('"ButtonVariantsExample": () => import(\'./smile-docs-examples/ButtonVariantsExample.vue\')')
+    expect(manifestCode).toContain('"ButtonIconsExample": () => import(\'./smile-docs-examples/ButtonIconsExample.vue\')')
+
+    const buttonIcons = all.find(t => t.filename === 'smile-docs-examples/ButtonIconsExample.vue')
+    expect(buttonIcons).toBeDefined()
+    const expanded = buttonIcons!.getContents()
+    expect(expanded).toContain('<svg viewBox="0 0 24 24"')
+    expect(expanded).not.toContain('<i-lucide-')
+
+    const devCss = all.find(t => t.filename === 'smile-dev-docs-css.css')
+    expect(devCss).toBeDefined()
+    const css = devCss!.getContents()
+    expect(css).toContain('main-with-dev.css')
+    expect(css).toContain('@source "./smile-docs-examples/*.vue"')
+    expect(css).toContain('styling/icons.md')
+    expect(css).toContain('styling/tailwind.md')
+  })
+
+  it('writes an empty docs examples stub and omits dev docs CSS in production builds', () => {
+    run({ dev: false })
+    const all = templates()
+    const manifest = all.find(t => t.filename === 'smile-docs-examples.mjs')
+    expect(manifest?.getContents()).toBe('export default {}\n')
+    expect(all.find(t => t.filename === 'smile-dev-docs-css.css')).toBeUndefined()
   })
 })

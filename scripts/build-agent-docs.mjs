@@ -16,9 +16,11 @@
  * smile-docs skill) only points there.
  */
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP_DIRS = new Set(['node_modules', '.vitepress', 'public', 'images', 'examples'])
 
@@ -122,13 +124,97 @@ export function indexMarkdown(sections, version) {
   return out.join('\n')
 }
 
+/** Strip frontmatter, fenced code blocks, and inline code from markdown before scanning for rendered icon tags. */
+function stripMarkdownCode(text) {
+  const body = text.replace(/^---\n[\s\S]*?\n---\n/, '')
+  const kept = []
+  let fence = null
+  for (const line of body.split('\n')) {
+    const m = line.match(/^\s*(`{3,}|~{3,})/)
+    if (fence) {
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && line.trim() === m[1]) {
+        fence = null
+      }
+    }
+    else if (m) {
+      fence = m[1]
+    }
+    else {
+      kept.push(line)
+    }
+  }
+  return kept.join('\n').replace(/`[^`]+`/g, '')
+}
+
+/**
+ * Scan shipped docs pages and example components for `<i-{collection}-{name} />`
+ * tags and extract only those icons' SVG bodies from `@iconify/json`.
+ * Throws if a referenced icon is missing from `@iconify/json`.
+ */
+export function extractDocsIcons(docsDir, pagePaths) {
+  const refs = new Set()
+  const scan = (text) => {
+    for (const m of text.matchAll(/<i-([a-z0-9]+)-([a-z0-9-]+)(?=[\s/>])/g)) {
+      refs.add(`${m[1]}:${m[2]}`)
+    }
+  }
+
+  for (const path of pagePaths) {
+    scan(stripMarkdownCode(readFileSync(join(docsDir, path), 'utf8')))
+  }
+  const examplesDir = join(docsDir, 'examples')
+  for (const file of readdirSync(examplesDir).filter(f => f.endsWith('.vue'))) {
+    scan(readFileSync(join(examplesDir, file), 'utf8'))
+  }
+
+  const collections = new Map()
+  const icons = {}
+  const missing = []
+  for (const id of [...refs].sort()) {
+    const [col, name] = id.split(':')
+    if (!collections.has(col)) {
+      let jsonPath
+      try {
+        jsonPath = require.resolve(`@iconify/json/json/${col}.json`)
+      }
+      catch {
+        missing.push(id)
+        continue
+      }
+      collections.set(col, JSON.parse(readFileSync(jsonPath, 'utf8')))
+    }
+    const data = collections.get(col)
+    let entry = data.icons?.[name]
+    let alias = data.aliases?.[name]
+    let guard = 0
+    while (!entry && alias && guard++ < 8) {
+      entry = data.icons?.[alias.parent]
+      alias = entry ? null : data.aliases?.[alias.parent]
+    }
+    if (!entry?.body) {
+      missing.push(id)
+      continue
+    }
+    icons[id] = {
+      body: entry.body,
+      width: entry.width ?? data.width ?? 24,
+      height: entry.height ?? data.height ?? 24,
+    }
+  }
+  if (missing.length) {
+    throw new Error(`Docs reference unknown Iconify icon(s): ${missing.join(', ')}`)
+  }
+  return icons
+}
+
 export async function buildAgentDocs({ docsDir = join(repoRoot, 'docs'), outDir = join(repoRoot, 'dist/docs') } = {}) {
   const { sidebar } = await import(pathToFileURL(join(docsDir, '.vitepress/sidebar.mjs')).href)
   const { version } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
   const sections = buildIndex(docsDir, sidebar)
+  const pagePaths = sections.flatMap(s => s.pages.map(p => p.path))
 
   rmSync(outDir, { recursive: true, force: true })
-  for (const path of sections.flatMap(s => s.pages.map(p => p.path))) {
+  for (const path of pagePaths) {
     mkdirSync(dirname(join(outDir, path)), { recursive: true })
     cpSync(join(docsDir, path), join(outDir, path))
   }
@@ -138,6 +224,11 @@ export async function buildAgentDocs({ docsDir = join(repoRoot, 'docs'), outDir 
   for (const file of readdirSync(join(docsDir, 'examples')).filter(f => f.endsWith('.vue'))) {
     writeFileSync(join(outDir, 'examples', file), forReaders(readFileSync(join(docsDir, 'examples', file), 'utf8')))
   }
+  // Inline SVG definitions for every <i-{set}-{name} /> icon rendered in the
+  // docs pages and example components, so Docs mode shows them offline without
+  // shipping the full @iconify/json dataset.
+  const icons = extractDocsIcons(docsDir, pagePaths)
+  writeFileSync(join(outDir, 'icons.json'), JSON.stringify(icons, null, 2) + '\n')
   // The diagrams: small, and drawn as SVG, so agents can read them too and
   // the dev tools' Docs mode can show them offline. Screenshots saved as WebP
   // (small) ship too, so Docs mode shows them; PNG/JPEG screenshots stay out.
@@ -150,7 +241,7 @@ export async function buildAgentDocs({ docsDir = join(repoRoot, 'docs'), outDir 
   writeFileSync(join(outDir, 'INDEX.md'), indexMarkdown(sections, version))
   writeFileSync(join(outDir, 'index.json'), JSON.stringify({ version, sections }, null, 2) + '\n')
   const count = sections.reduce((n, s) => n + s.pages.length, 0)
-  return { count, outDir }
+  return { count, outDir, iconCount: Object.keys(icons).length }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

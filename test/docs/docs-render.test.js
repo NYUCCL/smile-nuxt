@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it, expect } from 'vitest'
 import { buildAgentDocs } from '../../scripts/build-agent-docs.mjs'
-import { createDocs, loadHighlighter, prepareMarkdown, resolveTarget, slugify, websiteUrl } from '../../src/runtime/server/dev/renderDocs.js'
+import { createDocs, loadHighlighter, prepareMarkdown, renderIconTags, resolveTarget, slugify, websiteUrl } from '../../src/runtime/server/dev/renderDocs.js'
 
 /**
  * The dev tools' Docs mode renderer (src/runtime/server/dev/renderDocs.js),
@@ -27,12 +27,26 @@ describe('docs renderer: pieces', () => {
     expect(out).toContain('<Button>kept</Button>') // and so is fenced code
   })
 
-  it('turns a live example into a note and its source', () => {
-    const md = '<ComponentViewer\n  name="Buttons"\n  description="Some buttons"\n  :raw-code="ButtonsExampleRaw"\n>\n  <ButtonsExample />\n</ComponentViewer>\n'
+  it('turns a live example into a mount marker and its source, or falls back to a website link', () => {
+    const md = '<ComponentViewer\n  name="Buttons"\n  description="Some buttons"\n  :raw-code="ButtonsExampleRaw"\n  :responsive="false"\n  height="150px"\n  preview-classes="p-8"\n>\n  <ButtonsExample />\n</ComponentViewer>\n'
     const out = prepareMarkdown(md, 'styling/uikit.md', name => name === 'ButtonsExample' ? '<template>\n  <Button>Go</Button>\n</template>\n' : '')
-    expect(out).toContain('Live example: Buttons')
-    expect(out).toContain(websiteUrl('styling/uikit.md'))
+    expect(out).toContain('<!--sd-example:{"component":"ButtonsExample","name":"Buttons","description":"Some buttons","height":"150px","responsive":false,"previewClasses":"p-8"}-->')
     expect(out).toContain('```vue\n<template>\n  <Button>Go</Button>')
+    expect(out).toContain('<!--/sd-example-->')
+
+    const fallback = prepareMarkdown(md, 'styling/uikit.md', () => '')
+    expect(fallback).toContain('Live example: Buttons')
+    expect(fallback).toContain(websiteUrl('styling/uikit.md'))
+  })
+
+  it('expands <i-{set}-{name} /> tags to inline SVGs while preserving classes', () => {
+    const icons = { 'lucide:home': { body: '<path d="M0 0"/>', width: 24, height: 24 } }
+    expect(renderIconTags('<i-lucide-home class="w-6 h-6 text-red-500" />', icons))
+      .toBe('<svg viewBox="0 0 24 24" width="1.25em" height="1.25em" class="sd-docs-icon w-6 h-6 text-red-500" aria-hidden="true"><path d="M0 0"/></svg>')
+    expect(renderIconTags('<i-lucide-home />', icons))
+      .toContain('class="sd-docs-icon"')
+    expect(renderIconTags('<i-lucide-unknown />', icons)).toBe('<i-lucide-unknown />')
+    expect(renderIconTags('<i-lucide-home />', null)).toBe('<i-lucide-home />')
   })
 
   it('resolves links from the page they are on', () => {
@@ -137,6 +151,28 @@ describe('docs renderer: the shipped pages', () => {
   it('refuses paths that are not docs pages', () => {
     expect(docs.page('../package.json')).toBeNull()
     expect(docs.page('index.md')).toBeNull()
+  })
+
+  it('renders live example markers on uikit and layouts, inline icons on icons.md, and inline raw HTML on tailwind.md', () => {
+    const uikit = rendered['styling/uikit.md'].html
+    expect(uikit).toContain('<!--sd-example:{"component":"ButtonVariantsExample"')
+    expect(uikit).toContain('<!--sd-example:{"component":"ButtonIconsExample"')
+    expect(uikit).not.toContain('See it running on the website')
+
+    const layouts = rendered['styling/layouts.md'].html
+    expect(layouts).toContain('<!--sd-example:{"component":"TwoColBasicExample"')
+    expect(layouts).toContain('<!--sd-example:{"component":"TwoColBasicExample2"')
+    expect(layouts).not.toContain('See it running on the website')
+
+    const icons = rendered['styling/icons.md'].html
+    expect(icons).toContain('<svg viewBox="0 0 24 24"')
+    expect(icons).toContain('class="sd-docs-icon"')
+    expect(icons).toContain('class="sd-docs-icon text-red-500"')
+    expect(icons).not.toMatch(/<i-(?:lucide|mdi|feather|heroicons)-/)
+
+    const tailwind = rendered['styling/tailwind.md'].html
+    expect(tailwind).toContain('class="sd-docs-raw-preview light"')
+    expect(tailwind).not.toContain('See it running on the website')
   })
 })
 

@@ -22,6 +22,9 @@ import container from 'markdown-it-container'
 import footnote from 'markdown-it-footnote'
 import mark from 'markdown-it-mark'
 import { darkFigure, lightFigure } from './darkFigures.js'
+import { renderIconTags } from './iconTags.js'
+
+export { renderIconTags }
 
 export const WEBSITE = 'https://smile.gureckislab.org'
 
@@ -90,7 +93,7 @@ function hasOutline(text) {
   return !/^outline:\s*false\s*$/m.test(front?.[1] || '')
 }
 
-export function prepareMarkdown(text, page, example = () => '') {
+export function prepareMarkdown(text, page, example = () => '', icons = null) {
   const body = text.replace(/^---\n[\s\S]*?\n---\n/, '')
   return outsideFences(body, (md) => {
     const examples = []
@@ -105,25 +108,53 @@ export function prepareMarkdown(text, page, example = () => '') {
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '')
       .replace(/<SmileText\s*\/>/g, 'Smile')
       .replace(/<GureckisLabText\s*\/>/g, 'the Gureckis Lab')
-    // A live example: what it is, where to see it, and its source.
-    out = out.replace(/<ComponentViewer\b([^>]*?)(?:\/>|>([\s\S]*?)<\/ComponentViewer>)/g, (_, attrs) => {
+    // Render <i-{collection}-{name} /> icons inline when icons.json is available.
+    out = renderIconTags(out, icons)
+    // A live example: embed a mount marker + highlighted source so Docs mode
+    // renders the actual component interactively, or fall back to a website link
+    // if no shipped example component exists.
+    out = out.replace(/<ComponentViewer\b([^>]*?)(?:\/>|>([\s\S]*?)<\/ComponentViewer>)/g, (_, attrs, inner = '') => {
       const name = attr(attrs, 'name')
       const description = attr(attrs, 'description')
+      const height = attr(attrs, 'height')
+      const previewClasses = attr(attrs, 'preview-classes') || attr(attrs, 'previewClasses')
+      const responsiveAttr = attr(attrs, 'responsive')
+      const responsive = responsiveAttr !== 'false'
+      const innerTag = inner.match(/<([A-Z][A-Za-z0-9]+)\b[^>]*>/)?.[1] || ''
       const raw = attr(attrs, 'raw-code') || attr(attrs, 'rawCode')
-      const exampleName = raw.replace(/Raw$/, '')
+      const exampleName = innerTag || raw.replace(/Raw$/, '')
       const source = exampleName ? example(exampleName) : ''
-      const note = `<div class="sd-docs-example"><p class="sd-docs-example-title">Live example${name ? `: ${escapeHtml(name)}` : ''}</p>`
-        + `${description ? `<p>${escapeHtml(description)}</p>` : ''}`
-        + `<p><a href="${websiteUrl(page)}" target="_blank" rel="noopener">See it running on the website</a></p></div>`
+      if (source) {
+        const meta = JSON.stringify({
+          component: exampleName,
+          name,
+          description,
+          height,
+          responsive,
+          previewClasses,
+        })
+        examples.push(`\n\n<!--sd-example:${meta}-->\n\n\`\`\`vue\n${source.trim()}\n\`\`\`\n\n<!--/sd-example-->\n`)
+      }
+      else {
+        const note = `<div class="sd-docs-example"><p class="sd-docs-example-title">Live example${name ? `: ${escapeHtml(name)}` : ''}</p>`
+          + `${description ? `<p>${escapeHtml(description)}</p>` : ''}`
+          + `<p><a href="${websiteUrl(page)}" target="_blank" rel="noopener">See it running on the website</a></p></div>`
+        examples.push(`\n\n${note}\n`)
+      }
       // Held aside until the tag stripping below is done, so the example's
       // own <Button> etc. survive.
-      examples.push(`\n\n${note}\n\n${source ? `\`\`\`vue\n${source.trim()}\n\`\`\`\n` : ''}\n`)
       return `\n\n<div class="sd-docs-example" data-held="${examples.length - 1}"></div>\n\n`
     })
-    // ::: raw holds live components; keep what we already turned into an
-    // example, otherwise say where the demo is.
+    // ::: raw holds live demos: keep ComponentViewer examples we already held,
+    // render plain HTML/Tailwind snippets inline, and link out only when the
+    // block contains custom Vue components that aren't shipped.
     out = out.replace(/^:{3,} *raw *\n([\s\S]*?)^:{3,} *$/gm, (_, inner) => {
       if (inner.includes('sd-docs-example')) return inner
+      const trimmed = inner.trim()
+      if (trimmed && !/<[A-Z][A-Za-z0-9]*[\s/>]/.test(trimmed)) {
+        examples.push(`\n\n<div class="sd-docs-raw-preview light">\n${trimmed}\n</div>\n\n`)
+        return `\n\n<div class="sd-docs-example" data-held="${examples.length - 1}"></div>\n\n`
+      }
       return `\n\n<div class="sd-docs-example"><p class="sd-docs-example-title">Live demo</p>`
         + `<p><a href="${websiteUrl(page)}" target="_blank" rel="noopener">See it running on the website</a></p></div>\n\n`
     })
@@ -335,6 +366,8 @@ export function createDocs(docsDir, { highlight = null } = {}) {
     const file = join(docsDir, 'examples', `${name}.vue`)
     return /^[A-Z0-9]+$/i.test(name) && existsSync(file) ? readFileSync(file, 'utf8') : ''
   }
+  const iconsFile = join(docsDir, 'icons.json')
+  const icons = existsSync(iconsFile) ? JSON.parse(readFileSync(iconsFile, 'utf8')) : null
   // The diagrams' light and dark copies on no background (darkFigures.js),
   // made when first asked for (by file mtime). null: not a diagram.
   const figureCache = new Map()
@@ -365,7 +398,7 @@ export function createDocs(docsDir, { highlight = null } = {}) {
     if (hit && hit.mtime === mtime) return hit.result
     const env = { page: path, slugs: {}, headings: [] }
     const source = read(path)
-    let html = md.render(prepareMarkdown(source, path, example), env)
+    let html = md.render(prepareMarkdown(source, path, example, icons), env)
     // [[toc]]: the page's headings, as VitePress renders it.
     html = html.replace(/<p>\[\[toc\]\]<\/p>/g, () => `<nav class="sd-docs-toc"><ul>${env.headings.filter(h => h.level <= 3)
       .map(h => `<li class="sd-docs-toc-${h.level}"><a href="#${h.id}" data-docs-hash="${h.id}">${escapeHtml(h.text)}</a></li>`)

@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import { createDevConfigHandler, DEV_CONFIG_ROUTE } from './devconfig/handler'
+import { renderIconTags } from './runtime/server/dev/iconTags.js'
 
 // Module options TypeScript interface definition
 export interface ModuleOptions {
@@ -116,10 +117,12 @@ export default defineNuxtModule<ModuleOptions>({
     // a build never has this route, and a deployed Docs mode shows the website.
     // In this repo's stub mode the module runs from src/, so look in dist/ too
     // (dev:prepare writes it).
+    let devDocsDir: string | undefined
     if (_nuxt.options.dev) {
       const docsDir = [resolver.resolve('./docs'), resolver.resolve('../dist/docs')]
         .find(dir => existsSync(join(dir, 'index.json')))
       if (docsDir) {
+        devDocsDir = docsDir
         _nuxt.options.nitro.replace = { ..._nuxt.options.nitro.replace, __SMILE_DOCS_DIR__: JSON.stringify(docsDir) }
         addServerHandler({ route: '/__smile/docs/**', handler: resolver.resolve('./runtime/server/dev/docs') })
       }
@@ -190,6 +193,61 @@ export default defineNuxtModule<ModuleOptions>({
         if (event === 'change') return
         if (!resolve(_nuxt.options.rootDir, path).startsWith(publicDir)) return
         updateTemplates({ filter: template => template.filename === 'smile-public-files.mjs' })
+      })
+    }
+
+    // Live UI/layout example components for Docs mode (dev server only).
+    // Auto-discovers every .vue file in dist/docs/examples/ and writes it into
+    // .nuxt/smile-docs-examples/ with <i-*> icon tags expanded from icons.json,
+    // so adding a new example to docs/examples/ requires no manual registry.
+    let devDocsCss: { dst?: string } | undefined
+    if (_nuxt.options.dev && devDocsDir) {
+      const examplesDir = join(devDocsDir, 'examples')
+      const iconsFile = join(devDocsDir, 'icons.json')
+      const docsIcons = existsSync(iconsFile) ? JSON.parse(readFileSync(iconsFile, 'utf8')) : null
+      const exampleFiles = existsSync(examplesDir)
+        ? readdirSync(examplesDir).filter(f => f.endsWith('.vue')).sort()
+        : []
+      for (const file of exampleFiles) {
+        addTemplate({
+          filename: `smile-docs-examples/${file}`,
+          write: true,
+          getContents: () => renderIconTags(readFileSync(join(examplesDir, file), 'utf8'), docsIcons),
+        })
+      }
+      addTemplate({
+        filename: 'smile-docs-examples.mjs',
+        write: true,
+        getContents: () => {
+          const entries = exampleFiles.map((file) => {
+            const name = basename(file, '.vue')
+            return `  ${JSON.stringify(name)}: () => import('./smile-docs-examples/${file}'),`
+          })
+          return `export default {\n${entries.join('\n')}\n}\n`
+        },
+      })
+      const toCssPath = (p: string) => p.split(sep).join('/')
+      const mainWithDevPath = toCssPath(resolver.resolve('./runtime/css/main-with-dev.css'))
+      const iconsMdPath = toCssPath(join(devDocsDir, 'styling/icons.md'))
+      const tailwindMdPath = toCssPath(join(devDocsDir, 'styling/tailwind.md'))
+      devDocsCss = addTemplate({
+        filename: 'smile-dev-docs-css.css',
+        write: true,
+        getContents: () => [
+          `/* Dev-server-only entry: includes dev tools styles plus Tailwind scanning for live docs previews. */`,
+          `@import ${JSON.stringify(mainWithDevPath)};`,
+          `@source "./smile-docs-examples/*.vue";`,
+          `@source ${JSON.stringify(iconsMdPath)};`,
+          `@source ${JSON.stringify(tailwindMdPath)};`,
+          '',
+        ].join('\n'),
+      })
+    }
+    else {
+      addTemplate({
+        filename: 'smile-docs-examples.mjs',
+        write: true,
+        getContents: () => 'export default {}\n',
       })
     }
 
@@ -266,9 +324,8 @@ export default defineNuxtModule<ModuleOptions>({
     // the module's theme tokens at equal specificity.
     // Dev tools tokens and palettes (dev-theme.css, dev-palettes.css) are only
     // bundled when dev tools are included in the build (#66).
-    _nuxt.options.css.unshift(
-      resolver.resolve(includeDevTools ? './runtime/css/main-with-dev.css' : './runtime/css/main.css'),
-    )
+    const baseCss = resolver.resolve(includeDevTools ? './runtime/css/main-with-dev.css' : './runtime/css/main.css')
+    _nuxt.options.css.unshift(devDocsCss?.dst ?? baseCss)
 
     // Client-only plugins — order matters:
     // 1. store-sync: restores the position (stepper states, conditions, the current

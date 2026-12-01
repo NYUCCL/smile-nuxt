@@ -83,4 +83,13 @@ describe('agent docs: the build', () => {
     expect(data.version).toBe(version)
     expect(data.sections.length).toBe(sidebar.length)
   })
+
+  it('extracts icons.json for every Iconify icon used in docs and examples', () => {
+    const icons = JSON.parse(readFileSync(join(outDir, 'icons.json'), 'utf8'))
+    expect(Object.keys(icons).length).toBeGreaterThan(30)
+    expect(icons['lucide:home']).toMatchObject({ width: 24, height: 24 })
+    expect(icons['lucide:home'].body).toContain('<path')
+    expect(icons['mdi:account']?.body).toBeTruthy()
+    expect(icons['lucide:plus']?.body).toBeTruthy()
+  })
 })

@@ -4,7 +4,7 @@
  * when the docs route does not answer.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import SmileDevDocsView from '../../src/runtime/components/dev/docs/SmileDevDocsView.vue'
 import { docsJump } from '../../src/runtime/components/dev/palette/bus.js'
@@ -12,6 +12,13 @@ import { createStore, createFakeApi, mountComponent } from '../components/mount'
 
 const fake = vi.hoisted(() => ({ api: null }))
 vi.mock('../../src/runtime/composables/useAPI', async original => ({ ...(await original()), default: () => fake.api }))
+vi.mock('#build/smile-docs-examples.mjs', () => ({
+  default: {
+    DemoExample: async () => ({
+      render: () => h('div', { 'data-testid': 'live-demo-example' }, 'Live Demo Content'),
+    }),
+  },
+}))
 
 const INDEX = {
   version: '1.0.0',
@@ -481,8 +488,8 @@ describe('SmileDevDocsView', () => {
       const links = toc(wrapper).findAll('a')
       expect(links.map(a => a.text())).toEqual(['First', 'Second'])
       expect(links[0].attributes('href')).toBe('#first')
-      expect(links[0].classes()).toContain('docs-toc-2')
-      expect(links[1].classes()).toContain('docs-toc-4')
+      expect(links[0].classes()).toContain('sd-docs-toc-2')
+      expect(links[1].classes()).toContain('sd-docs-toc-4')
     })
 
     it('is left out for a page with no headings or with the outline turned off', async () => {
@@ -590,6 +597,96 @@ describe('SmileDevDocsView', () => {
       await flushPromises()
       expect(docsJump.value).toEqual({ path: 'install.md', hash: '' })
       expect(pageRequests()).toEqual([])
+    })
+  })
+
+  describe('live example viewer', () => {
+    it('mounts live examples with preview/code tabs, light/dark toggle, and responsive widths', async () => {
+      const meta = JSON.stringify({
+        component: 'DemoExample',
+        name: 'Demo',
+        description: 'Interactive demo',
+        height: '200px',
+        responsive: true,
+        previewClasses: 'p-4',
+      })
+      routes.page = async path => docPage(path, {
+        html: `<h1 id="top">Demo</h1><!--sd-example:${meta}--><div class="sd-docs-code"><pre><code>&lt;Demo /&gt;</code></pre></div><!--/sd-example--><p>After</p>`,
+      });
+      ({ wrapper } = await mountDocs())
+      await flushPromises()
+
+      const card = wrapper.find('[data-testid="docs-example-DemoExample"]')
+      expect(card.exists()).toBe(true)
+      expect(card.find('[data-testid="live-demo-example"]').text()).toBe('Live Demo Content')
+
+      const stage = card.find('[data-testid="docs-example-preview"]')
+      expect(stage.classes()).toContain('light')
+      expect(stage.classes()).toContain('p-4')
+      expect(stage.attributes('style')).toContain('min-height: 200px')
+
+      // Toggle preview theme between light and dark
+      await card.find('button[aria-label="Preview in dark mode"]').trigger('click')
+      expect(card.find('[data-testid="docs-example-preview"]').classes()).toContain('dark')
+      await card.find('button[aria-label="Preview in light mode"]').trigger('click')
+      expect(card.find('[data-testid="docs-example-preview"]').classes()).toContain('light')
+
+      // Switch responsive viewport width
+      await card.find('button[aria-label="Mobile (375px)"]').trigger('click')
+      expect(card.find('[data-testid="docs-example-preview"]').classes()).toContain('is-framed')
+      expect(card.find('[data-testid="docs-example-preview"]').attributes('style')).toContain('width: 375px')
+
+      // Drag the resize handle to adjust width live
+      const wrapEl = card.find('.sd-example-stage-wrap').element
+      const stageEl = card.find('[data-testid="docs-example-preview"]').element
+      Object.defineProperty(wrapEl, 'clientWidth', { value: 840, configurable: true })
+      Object.defineProperty(stageEl, 'offsetWidth', { value: 600, configurable: true })
+      const handle = card.find('[data-testid="docs-example-resize-handle"]')
+      await handle.trigger('mousedown', { clientX: 600 })
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: 420 }))
+      await nextTick()
+      expect(card.find('[data-testid="docs-example-width"]').text()).toBe('420px')
+      expect(card.find('[data-testid="docs-example-preview"]').attributes('style')).toContain('width: 420px')
+      document.dispatchEvent(new MouseEvent('mouseup'))
+      await nextTick()
+
+      // Keyboard arrow resizing on the handle
+      await handle.trigger('keydown', { key: 'ArrowLeft' })
+      expect(card.find('[data-testid="docs-example-width"]').text()).toBe('400px')
+      await handle.trigger('keydown', { key: 'ArrowRight', shiftKey: true })
+      expect(card.find('[data-testid="docs-example-width"]').text()).toBe('460px')
+
+      // Clicking Full width resets custom drag width
+      await card.find('button[aria-label="Full width"]').trigger('click')
+      expect(card.find('[data-testid="docs-example-width"]').exists()).toBe(false)
+
+      // Switch to Code tab and back to Preview
+      await card.findAll('button[role="tab"]')[1].trigger('click')
+      expect(card.find('[data-testid="docs-example-code"]').text()).toContain('<Demo />')
+      expect(card.find('[data-testid="docs-example-preview"]').exists()).toBe(false)
+      await card.findAll('button[role="tab"]')[0].trigger('click')
+      expect(card.find('[data-testid="docs-example-preview"]').exists()).toBe(true)
+    })
+
+    it('falls back to showing the code when an example component is not registered, and tolerates malformed markers', async () => {
+      const missingMeta = JSON.stringify({
+        component: 'UnknownExample',
+        name: 'Unknown',
+        description: '',
+        height: '',
+        responsive: false,
+        previewClasses: '',
+      })
+      routes.page = async path => docPage(path, {
+        html: `<!--sd-example:${missingMeta}--><div class="sd-docs-code"><pre><code>fallback</code></pre></div><!--/sd-example--><!--sd-example:{bad json}--><p>kept</p><!--/sd-example-->`,
+      });
+      ({ wrapper } = await mountDocs())
+      await flushPromises()
+
+      const card = wrapper.find('[data-testid="docs-example-UnknownExample"]')
+      expect(card.find('[data-testid="docs-example-preview"]').exists()).toBe(false)
+      expect(card.find('[data-testid="docs-example-code"]').text()).toContain('fallback')
+      expect(article(wrapper).text()).toContain('kept')
     })
   })
 })

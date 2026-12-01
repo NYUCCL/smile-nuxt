@@ -43,6 +43,8 @@ export default defineConfig({
       '#smile-composables': resolve(import.meta.dirname, 'src/runtime/composables'),
       // The list of public files the module writes at build time
       '#build/smile-public-files.mjs': resolve(import.meta.dirname, 'test/setup/public-files-stub.js'),
+      // Live docs example components generated in dev mode
+      '#build/smile-docs-examples.mjs': resolve(import.meta.dirname, 'test/setup/docs-examples-stub.js'),
       // Stub #imports so vi.mock('#imports') can intercept it
       '#imports': resolve(import.meta.dirname, 'test/setup/nuxt-imports-stub.js'),
     },
