@@ -92,7 +92,7 @@ export class Stepper extends StepState {
     this._lastAdded = null // Children named by the latest append/outer/zip call (scopes a chained forEach; not serialized)
     this._onModify = null // Add callback property
     this._needsWrite = false // Track if we need to write
-    this._componentRegistry = new Map() // Registry for Vue components encountered in step data
+    this._componentRegistry = parent?._componentRegistry || new Map() // Shared tree registry for Vue components in step data
 
     // If serialized state is provided, load it
     if (serializedState !== null) {

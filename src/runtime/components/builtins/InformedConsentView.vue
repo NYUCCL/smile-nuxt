@@ -22,8 +22,9 @@ if (api.config.anonymousMode) {
 }
 
 function wiggle() {
-  if (api.persist.agree) {
-    animate(button.value, { rotate: [0, 5, -5, 5, -5, 0] }, { duration: 1.25 }).finished.then(() => {
+  const el = button.value?.$el ?? button.value
+  if (api.persist.agree && el instanceof HTMLElement) {
+    animate(el, { rotate: [0, 5, -5, 5, -5, 0] }, { duration: 1.25 }).finished.then(() => {
       timer = setTimeout(wiggle, 2000)
     })
   }
@@ -40,6 +41,7 @@ if (!('agree' in api.persist)) {
 
 // Watch for changes in consent agreement and trigger wiggle animation
 watch(() => api.persist.agree, (newVal) => {
+  clearTimeout(timer)
   if (newVal) {
     timer = setTimeout(wiggle, 3000)
   }

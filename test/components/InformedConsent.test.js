@@ -90,6 +90,8 @@ describe('InformedConsentView', () => {
     expect(animate).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(animate).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(animate).mock.calls[0][0]).toBeInstanceOf(HTMLElement)
+    expect(vi.mocked(animate).mock.calls[0][0]).toBe(startButton().element)
     await vi.advanceTimersByTimeAsync(2000)
     expect(animate).toHaveBeenCalledTimes(2)
   })

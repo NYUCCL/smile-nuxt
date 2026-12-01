@@ -138,6 +138,15 @@ describe('Stepper: more cases', () => {
       expect(stepper._componentRegistry.get('Card')).toBe(Card)
     })
 
+    it('shares one component registry across nested blocks and the root stepper', () => {
+      const Card = { name: 'NestedCard', template: '<div/>' }
+      const stepper = new Stepper()
+      const block = stepper.append([{ id: 'block' }])[0]
+      block.append([{ id: 'trial', type: Card }])
+      expect(block._componentRegistry).toBe(stepper._componentRegistry)
+      expect(stepper._componentRegistry.get('NestedCard')).toBe(Card)
+    })
+
     it('is not stopped by a step whose values throw when read', () => {
       const hostile = new Proxy({}, {
         ownKeys() {

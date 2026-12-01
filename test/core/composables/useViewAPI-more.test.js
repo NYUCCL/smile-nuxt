@@ -313,6 +313,23 @@ describe('useViewAPI', () => {
       expect(item.other).toBe(1)
     })
 
+    it('resolves a component in a nested block after reload (deserialized stepper)', () => {
+      const Card = { name: 'NestedBlockCard', template: '<div>card</div>' }
+      const block = api.steps.append([{ id: 'block' }])[0]
+      block.append([{ id: 'trial', type: Card }])
+      api.goFirstStep()
+
+      // Simulate reload: drop live steppers and recreate ViewAPI so useStepper
+      // deserializes from stored state (`{ __vueComponent: true, componentName }`),
+      // then re-run the view's nested append() calls.
+      delete store.browserEphemeral.steppers.task
+      useViewAPI._reset()
+      const reloaded = useViewAPI()
+      reloaded.steps.append([{ id: 'block' }])[0].append([{ id: 'trial', type: Card }])
+
+      expect(reloaded.dataAlongPath.at(-1).type).toEqual(Card)
+    })
+
     it('gives a "not found" placeholder for a reference nothing knows', () => {
       api.steps.append([{ id: 'a', type: ref('Missing') }])
       expect(api.dataAlongPath.at(-1).type).toEqual({ template: '<div>Component Missing not found</div>' })
