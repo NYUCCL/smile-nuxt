@@ -92,8 +92,10 @@ test.describe('Docs mode', () => {
   })
 
   test('renders live UI components, layouts, and icons inline', async ({ page }) => {
+    const nav = page.getByRole('navigation', { name: 'Docs pages' })
+
     // UI Components: live buttons + Preview/Code toggle
-    await page.getByRole('button', { name: 'UI Components' }).click()
+    await nav.getByRole('button', { name: 'UI Components', exact: true }).click()
     const variantsCard = page.getByTestId('docs-example-ButtonVariantsExample')
     await expect(variantsCard).toBeVisible()
     await expect(variantsCard.getByRole('button', { name: 'Default Button' })).toBeVisible()
@@ -104,7 +106,7 @@ test.describe('Docs mode', () => {
     await expect(variantsCard.getByRole('button', { name: 'Default Button' })).toBeVisible()
 
     // Layouts: live TwoCol preview + responsive drag handle and viewport buttons
-    await page.getByRole('button', { name: 'Layouts' }).click()
+    await nav.getByRole('button', { name: 'Layouts', exact: true }).click()
     const twoColCard = page.getByTestId('docs-example-TwoColBasicExample')
     await expect(twoColCard).toBeVisible()
     await expect(twoColCard.getByTestId('docs-example-preview')).toContainText('Left column content')
@@ -113,7 +115,7 @@ test.describe('Docs mode', () => {
     await expect(twoColCard.getByTestId('docs-example-preview')).toHaveClass(/is-framed/)
 
     // Icons: inline SVG icons rendered directly on the page
-    await page.getByRole('button', { name: 'Icons' }).click()
+    await nav.getByRole('button', { name: 'Icons', exact: true }).click()
     const icons = page.getByTestId('docs-page').locator('svg.sd-docs-icon')
     await expect(icons.first()).toBeVisible()
     expect(await icons.count()).toBeGreaterThan(20)
