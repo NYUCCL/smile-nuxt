@@ -1,9 +1,12 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import useAPI from '../../../composables/useAPI'
+import { useComponentSources, resolveComponentSource } from '../../../composables/useComponentSources'
 
 const api = useAPI()
+const { sources: componentSources } = useComponentSources()
+const showSourcePath = ref(false)
 
 /** The timeline's entry for the current path (what design.js set, plus defaults), or null */
 const view = computed(() => api._resolveTimelineRoute?.() ?? null)
@@ -25,6 +28,33 @@ const component = computed(() => {
   if (!c) return null
   if (typeof c === 'string') return c
   return c.__name || c.name || 'Component'
+})
+
+/** Where the View's component file comes from (built-in, project, or library, #50) */
+const source = computed(() => resolveComponentSource(view.value?.component, componentSources.value))
+const sourceBadge = computed(() => {
+  const s = source.value
+  if (!s) return null
+  if (s.origin === 'module') {
+    return {
+      label: 'built-in',
+      kind: 'neutral',
+      title: `${s.packageName || '@nyuccl/smile-nuxt'} built-in: ${s.displayPath}`,
+    }
+  }
+  if (s.origin === 'library') {
+    const pkg = s.packageName || 'library'
+    return {
+      label: `from ${pkg}`,
+      kind: 'info',
+      title: `${pkg}: ${s.displayPath}`,
+    }
+  }
+  return {
+    label: s.overridesBuiltin ? 'project override' : 'project',
+    kind: 'ok',
+    title: `${s.overridesBuiltin ? 'Project override of built-in' : 'Project component'}: ${s.displayPath}`,
+  }
 })
 
 /** Where the View is in the sequence */
@@ -143,6 +173,37 @@ const other = computed(() => Object.entries(meta.value)
         <dd class="sd-mono truncate">
           {{ component }}
         </dd>
+
+        <template v-if="source && sourceBadge">
+          <dt class="sd-label">
+            Source
+          </dt>
+          <dd class="sd-view-source">
+            <button
+              type="button"
+              class="sd-view-source-btn"
+              :title="sourceBadge.title"
+              :aria-expanded="showSourcePath"
+              data-testid="view-source-trigger"
+              @click="showSourcePath = !showSourcePath"
+            >
+              <span
+                class="sd-view-chip sd-view-source-chip"
+                :data-kind="sourceBadge.kind"
+                :data-origin="source.origin"
+                data-testid="view-source-chip"
+              >{{ sourceBadge.label }}</span>
+              <span class="sd-mono truncate">{{ source.fileName }}</span>
+            </button>
+            <div
+              v-if="showSourcePath"
+              class="sd-view-source-path sd-mono"
+              data-testid="view-source-path"
+            >
+              {{ source.displayPath }}
+            </div>
+          </dd>
+        </template>
 
         <dt class="sd-label">
           Sequence
@@ -338,10 +399,55 @@ const other = computed(() => Object.entries(meta.value)
   color: var(--sd-info);
   background-color: var(--sd-info-bg);
 }
+.sd-view-chip[data-kind='ok'] {
+  border-color: transparent;
+  color: var(--sd-ok);
+  background-color: var(--sd-ok-bg);
+}
+.sd-view-chip[data-kind='neutral'] {
+  color: var(--sd-text-muted);
+  background-color: var(--sd-chrome);
+}
 .sd-view-chip[data-kind='warn'] {
   border-color: transparent;
   color: var(--sd-warn);
   background-color: var(--sd-warn-bg);
+}
+
+.sd-view-source {
+  min-width: 0;
+}
+.sd-view-source-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sd-view-source-btn:hover .sd-mono {
+  text-decoration: underline;
+}
+.sd-view-source-chip {
+  flex: none;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sd-view-source-path {
+  margin-top: 3px;
+  padding: 3px 6px;
+  border: 1px solid var(--sd-line);
+  border-radius: var(--sd-radius);
+  background-color: var(--sd-chrome);
+  color: var(--sd-text-muted);
+  font-size: var(--sd-font-xs);
+  word-break: break-all;
 }
 
 .sd-view-state {

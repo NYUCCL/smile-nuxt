@@ -104,6 +104,7 @@ export async function startServer(options: {
   router.get('/api/auth/session', await load('api/auth/session.get.ts'))
   router.get('/api/qr', await load('api/qr.get.ts'))
   router.get('/api/db-info', await load('api/db-info.get.ts'))
+  router.get('/api/_dev/components', await load('api/_dev/components.get.ts'))
   router.get('/api/projects', await load('api/projects/index.get.ts'))
   router.get('/api/projects/:id/stats', await load('api/projects/[id]/stats.get.ts'))
   router.get('/api/projects/:id/geo', await load('api/projects/[id]/geo.get.ts'))

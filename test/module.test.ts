@@ -625,3 +625,62 @@ describe('live docs examples and dev Tailwind sources', () => {
     expect(all.find(t => t.filename === 'smile-dev-docs-css.css')).toBeUndefined()
   })
 })
+
+describe('component sources manifest (#50)', () => {
+  it('populates #smile-component-sources and writes live JSON in dev mode', async () => {
+    const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const buildDir = mkdtempSync(join(tmpdir(), 'smile-build-dir-'))
+    try {
+      const { nuxt, hooks } = run({ dev: true, nuxtOptions: { rootDir: '/project', buildDir } })
+      const extend = hooks['components:extend']![0]!
+      extend([
+        {
+          pascalName: 'DemographicSurveyView',
+          filePath: resolve(SRC, 'runtime/components/builtins/DemographicSurveyView.vue'),
+          global: true,
+          priority: -1,
+        },
+        {
+          pascalName: 'InformedConsentView',
+          filePath: '/project/components/InformedConsentView.vue',
+          global: false,
+          priority: 0,
+        },
+      ])
+
+      const virtualFn = nuxt.options.nitro.virtual['#smile-component-sources'] as () => string
+      const baked = JSON.parse(virtualFn().replace(/^export default /, ''))
+      expect(baked.DemographicSurveyView.origin).toBe('module')
+      expect(baked.InformedConsentView).toEqual({
+        origin: 'project',
+        fileName: 'InformedConsentView.vue',
+        displayPath: 'components/InformedConsentView.vue',
+        overridesBuiltin: true,
+      })
+
+      const liveFile = join(buildDir, 'smile-component-sources.json')
+      expect(JSON.parse(nuxt.options.nitro.replace.__SMILE_COMPONENT_SOURCES_FILE__)).toBe(liveFile)
+      expect(JSON.parse(readFileSync(liveFile, 'utf-8'))).toEqual(baked)
+    }
+    finally {
+      rmSync(buildDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps #smile-component-sources empty and omits dev file in production builds without devTools', () => {
+    const { nuxt, hooks } = run({ dev: false })
+    const extend = hooks['components:extend']![0]!
+    extend([
+      {
+        pascalName: 'DemographicSurveyView',
+        filePath: '/project/components/DemographicSurveyView.vue',
+        global: false,
+      },
+    ])
+    const virtualFn = nuxt.options.nitro.virtual['#smile-component-sources'] as () => string
+    expect(virtualFn()).toBe('export default {}')
+    expect(nuxt.options.nitro.replace.__SMILE_COMPONENT_SOURCES_FILE__).toBeUndefined()
+  })
+})

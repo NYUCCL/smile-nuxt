@@ -2,10 +2,11 @@ import { defineNuxtModule, addDevServerHandler, addPlugin, addTemplate, updateTe
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import { createDevConfigHandler, DEV_CONFIG_ROUTE } from './devconfig/handler'
+import { buildComponentSourcesManifest, type ComponentSourceManifest } from './component-sources'
 import { renderIconTags } from './runtime/server/dev/iconTags.js'
 
 // Module options TypeScript interface definition
@@ -105,11 +106,24 @@ export default defineNuxtModule<ModuleOptions>({
     // Register server routes, middleware, and utilities from runtime/server/
     addServerScanDir(resolver.resolve('./runtime/server'))
     // Bake whether this build has the dev tools into the server bundle, so the
-    // dev data endpoints and dev login 404 when it doesn't (#38).
+    // dev data endpoints and dev login 404 when it doesn't (#38). Also wire the
+    // component-source manifest for /api/_dev/components (#50): under nuxt dev,
+    // components:extend writes a live JSON file in buildDir so HMR changes take
+    // effect without restarting Nitro; in builds with dev tools included, Nitro
+    // bundles the manifest via the #smile-component-sources virtual module.
+    const moduleRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    const componentSourcesFile = _nuxt.options.dev
+      ? join(_nuxt.options.buildDir || join(_nuxt.options.rootDir, '.nuxt'), 'smile-component-sources.json')
+      : ''
+    let latestComponentSources: ComponentSourceManifest = {}
     _nuxt.options.nitro.replace = {
       ..._nuxt.options.nitro.replace,
       __SMILE_DEV_TOOLS__: JSON.stringify(includeDevTools),
+      ...(componentSourcesFile ? { __SMILE_COMPONENT_SOURCES_FILE__: JSON.stringify(componentSourcesFile) } : {}),
     }
+    _nuxt.options.nitro.virtual = _nuxt.options.nitro.virtual || {}
+    _nuxt.options.nitro.virtual['#smile-component-sources'] = () =>
+      `export default ${JSON.stringify(includeDevTools ? latestComponentSources : {})}`
     addServerImportsDir(resolver.resolve('./runtime/server/utils'))
 
     // The dev tools' Docs mode renders the docs that ship with the module
@@ -417,6 +431,7 @@ export default defineNuxtModule<ModuleOptions>({
     // user who didn't realize they were shadowing a built-in finds out. See docs/coding/organization.md.
     const moduleGlobalNames = new Set<string>()
     const modulePrimitiveNames = new Set<string>()
+    const moduleBuiltinNames = new Set<string>()
     const runtimeComponentsRoot = resolver.resolve('./runtime/components')
     const primitiveComponentDirs = [
       resolver.resolve('./runtime/components/ui'),
@@ -448,7 +463,10 @@ export default defineNuxtModule<ModuleOptions>({
       moduleGlobalNames.add(name)
     }
     for (const dir of viewComponentDirs) {
-      scanDir(dir, moduleGlobalNames)
+      scanDir(dir, moduleBuiltinNames)
+    }
+    for (const name of moduleBuiltinNames) {
+      moduleGlobalNames.add(name)
     }
 
     const componentsLogger = useLogger('smile')
@@ -467,6 +485,22 @@ export default defineNuxtModule<ModuleOptions>({
             + `intended, ignore this; otherwise rename your component (e.g. My${c.pascalName}) `
             + `or restyle via CSS theme tokens in assets/css/app.css.`,
           )
+        }
+      }
+
+      if (includeDevTools) {
+        latestComponentSources = buildComponentSourcesManifest(components, {
+          rootDir: _nuxt.options.rootDir,
+          moduleRoot,
+          runtimeDir,
+          builtinNames: moduleBuiltinNames,
+        })
+        if (_nuxt.options.dev && componentSourcesFile) {
+          try {
+            mkdirSync(dirname(componentSourcesFile), { recursive: true })
+            writeFileSync(componentSourcesFile, JSON.stringify(latestComponentSources), 'utf-8')
+          }
+          catch { /* ignore unwritable buildDir in mocked tests */ }
         }
       }
     })

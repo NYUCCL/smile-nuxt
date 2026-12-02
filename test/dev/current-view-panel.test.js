@@ -2,10 +2,15 @@
  * @fileoverview The dev side bar's current View panel (CurrentViewPanel):
  * what design.js says about the View on screen.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import CurrentViewPanel from '../../src/runtime/components/dev/sidebar/CurrentViewPanel.vue'
 import SmileDevSideBar from '../../src/runtime/components/dev/sidebar/SmileDevSideBar.vue'
+import {
+  fetchComponentSources,
+  resolveComponentSource,
+  resetComponentSourcesCache,
+} from '../../src/runtime/composables/useComponentSources'
 import { createStore, createFakeApi, mountComponent } from '../components/mount'
 
 const fake = vi.hoisted(() => ({ api: null }))
@@ -49,9 +54,16 @@ function mountOn(view, more, component = CurrentViewPanel) {
   return store
 }
 
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }))
+})
+
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  resetComponentSourcesCache()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 /** The panel's rows as { label: text } */
@@ -181,5 +193,114 @@ describe('CurrentViewPanel', () => {
   it('is at the top of the side bar', () => {
     mountOn(task(), null, SmileDevSideBar)
     expect(wrapper.find('.sd-sidebar-container').element.firstElementChild.classList.contains('sd-view-info')).toBe(true)
+  })
+
+  describe('component source indicator (#50)', () => {
+    const manifest = {
+      ThanksView: {
+        origin: 'module',
+        packageName: '@nyuccl/smile-nuxt',
+        fileName: 'ThanksView.vue',
+        displayPath: 'node_modules/@nyuccl/smile-nuxt/dist/runtime/components/builtins/ThanksView.vue',
+      },
+      DemographicSurveyView: {
+        origin: 'project',
+        fileName: 'DemographicSurveyView.vue',
+        displayPath: 'components/DemographicSurveyView.vue',
+        overridesBuiltin: true,
+      },
+      StroopView: {
+        origin: 'project',
+        fileName: 'StroopView.vue',
+        displayPath: 'components/StroopView.vue',
+      },
+      TasksNestedTask: {
+        origin: 'project',
+        fileName: 'NestedTask.vue',
+        displayPath: 'components/tasks/NestedTask.vue',
+      },
+      BanditTask: {
+        origin: 'library',
+        packageName: '@some-lab/cognition-tasks',
+        fileName: 'BanditTask.vue',
+        displayPath: 'node_modules/@some-lab/cognition-tasks/dist/BanditTask.vue',
+      },
+    }
+
+    async function stubManifest(data = manifest) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => data,
+      }))
+      await fetchComponentSources({ force: true })
+    }
+
+    it('shows built-in origin, filename, tooltip, and expands the full path on click', async () => {
+      await stubManifest()
+      mountOn(task({}, { component: 'ThanksView' }))
+      await nextTick()
+
+      const chip = wrapper.find('[data-testid="view-source-chip"]')
+      expect(chip.text()).toBe('built-in')
+      expect(chip.attributes('data-origin')).toBe('module')
+      expect(chip.attributes('data-kind')).toBe('neutral')
+      expect(rows().Source).toContain('ThanksView.vue')
+
+      const trigger = wrapper.find('[data-testid="view-source-trigger"]')
+      expect(trigger.attributes('title')).toContain('node_modules/@nyuccl/smile-nuxt/dist/runtime/components/builtins/ThanksView.vue')
+      expect(wrapper.find('[data-testid="view-source-path"]').exists()).toBe(false)
+
+      await trigger.trigger('click')
+      expect(wrapper.find('[data-testid="view-source-path"]').text()).toBe('node_modules/@nyuccl/smile-nuxt/dist/runtime/components/builtins/ThanksView.vue')
+    })
+
+    it('distinguishes a project override from a custom project view', async () => {
+      await stubManifest()
+      mountOn(task({}, { component: 'DemographicSurveyView' }))
+      await nextTick()
+
+      const overrideChip = wrapper.find('[data-testid="view-source-chip"]')
+      expect(overrideChip.text()).toBe('project override')
+      expect(overrideChip.attributes('data-origin')).toBe('project')
+      expect(overrideChip.attributes('data-kind')).toBe('ok')
+
+      wrapper.unmount()
+      mountOn(task())
+      await nextTick()
+
+      const projectChip = wrapper.find('[data-testid="view-source-chip"]')
+      expect(projectChip.text()).toBe('project')
+      expect(projectChip.attributes('data-origin')).toBe('project')
+      expect(projectChip.attributes('data-kind')).toBe('ok')
+    })
+
+    it('shows a library badge with package name for third-party module components', async () => {
+      await stubManifest()
+      mountOn(task({}, { component: 'BanditTask' }))
+      await nextTick()
+
+      const chip = wrapper.find('[data-testid="view-source-chip"]')
+      expect(chip.text()).toBe('from @some-lab/cognition-tasks')
+      expect(chip.attributes('data-origin')).toBe('library')
+      expect(chip.attributes('data-kind')).toBe('info')
+      expect(rows().Source).toContain('BanditTask.vue')
+    })
+
+    it('matches nested project components via __file suffix when pascalName includes folder prefix', () => {
+      const entry = resolveComponentSource(
+        { __name: 'NestedTask', __file: '/Users/dev/exp/components/tasks/NestedTask.vue' },
+        manifest,
+      )
+      expect(entry).toEqual(manifest.TasksNestedTask)
+      expect(resolveComponentSource(null, manifest)).toBeNull()
+      expect(resolveComponentSource('Missing', manifest)).toBeNull()
+    })
+
+    it('hides the Source row cleanly when the manifest fetch fails', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403 }))
+      mountOn(task({}, { component: 'ThanksView' }))
+      await nextTick()
+      expect(wrapper.find('[data-testid="view-source-chip"]').exists()).toBe(false)
+    })
   })
 })
