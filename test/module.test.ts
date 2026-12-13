@@ -229,13 +229,26 @@ describe('what the setup changes in the project\'s options', () => {
     expect(JSON.stringify(nuxt.options.runtimeConfig)).not.toContain('letmein')
   })
 
-  it('adds aliases for the dev components, the composables and three dependencies', () => {
+  it('adds aliases for runtime, dev components, composables, and UI/runtime dependencies', () => {
     const { nuxt } = run()
+    expect(nuxt.options.alias['#smile-runtime']).toBe(resolve(SRC, 'runtime'))
     expect(nuxt.options.alias['#smile-dev']).toBe(resolve(SRC, 'runtime/components/dev'))
     expect(nuxt.options.alias['#smile-composables']).toBe(resolve(SRC, 'runtime/composables'))
     for (const dep of ['lucide-vue-next', '@vueuse/core', 'motion']) {
       expect(nuxt.options.alias[dep]).toContain(`node_modules/${dep}`)
     }
+    const viteAlias = nuxt.options.vite.resolve.alias as Record<string, string>
+    expect(viteAlias['reka-ui/date']).toMatch(/reka-ui\/dist\/date\.js$/)
+    expect(viteAlias['reka-ui']).toMatch(/reka-ui\/dist\/index\.js$/)
+    expect(viteAlias['vue-sonner/style.css']).toMatch(/vue-sonner\/lib\/index\.css$/)
+    expect(viteAlias['vue-sonner']).toMatch(/vue-sonner\/lib\/index\.js$/)
+    for (const dep of ['@internationalized/date', 'class-variance-authority']) {
+      expect(viteAlias[dep]).toContain(`node_modules/${dep}`)
+    }
+
+    // Also preserves array-style vite.resolve.alias from consumer config
+    const { nuxt: arrNuxt } = run({ nuxtOptions: { vite: { resolve: { alias: [{ find: 'custom', replacement: '/custom' }] } } } })
+    expect(arrNuxt.options.vite.resolve.alias.some((a: { find: string }) => a.find === 'reka-ui')).toBe(true)
   })
 
   it('has Vite use one copy of vue and pinia, without listing either twice', () => {

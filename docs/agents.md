@@ -75,6 +75,9 @@ meant to be used, so new components fit in with the built-in ones:
   the same names.
 - Keep global CSS in `@layer base` or `@layer components`, so it doesn't
   override <SmileText/>'s built-in components.
+- Use `pnpm smile eject <ComponentName>` (or `pnpm smile eject --list --json`)
+  when customizing a built-in View instead of copying files manually from
+  `node_modules`.
 - Add a Playwright test when adding or changing a task.
 
 You can add your own notes to `AGENTS.md`, such as your design, your

@@ -26,6 +26,10 @@ The docs for the installed version are in
    differ.
 6. Images aren't included. If a figure matters, the same page is on
    https://smile.gureckislab.org.
+7. When customizing a built-in View or component, use
+   `pnpm smile eject <ComponentName>` (run `pnpm smile eject --list --json` to
+   discover available names, `--dry-run` to preview, `--with-deps` to include
+   sibling helpers) instead of copying files manually from `node_modules`.
 
 Answer with the page you used (for example "see `coding/timeline.md`,
 Branching and randomized flows"), and with code that works in this project:

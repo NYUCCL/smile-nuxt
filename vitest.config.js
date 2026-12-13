@@ -39,6 +39,7 @@ export default defineConfig({
       '@/core/config': resolve(import.meta.dirname, 'src/runtime/core/config'),
       '@/core/plugins': resolve(import.meta.dirname, 'src/runtime/plugins'),
       // The module's own aliases (src/module.ts)
+      '#smile-runtime': resolve(import.meta.dirname, 'src/runtime'),
       '#smile-dev': resolve(import.meta.dirname, 'src/runtime/components/dev'),
       '#smile-composables': resolve(import.meta.dirname, 'src/runtime/composables'),
       // The list of public files the module writes at build time

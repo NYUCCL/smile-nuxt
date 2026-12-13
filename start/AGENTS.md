@@ -143,10 +143,24 @@ Locally the data is in `.data/experiment.db` (SQLite). More:
 ## Overriding built-ins
 
 A file in `components/` with the same name as a built-in View (for example
-`components/InformedConsentView.vue`) replaces it. Don't give your own
-components the names of SMILE's UI components (`Button`, `Card`, `Input`,
-...): that replaces them inside SMILE's built-in Views too and usually breaks
-them. Use names like `MyButton`. More: `coding/overrides.md`.
+`components/InformedConsentView.vue`) replaces it. To customize an existing
+built-in (or an installed library component), eject it with the CLI instead of
+copying files manually from `node_modules`:
+
+```bash
+pnpm smile eject --list --json              # list all ejectable components (JSON)
+pnpm smile eject DemographicSurveyView      # copy into components/ with rewritten imports
+pnpm smile eject StatusBar --with-deps      # also copy sibling components/helpers
+pnpm smile eject ThanksView --dry-run       # preview without writing
+```
+
+`smile eject` rewrites internal relative imports automatically to
+`#smile-runtime/...`, refuses to overwrite existing files unless `--force` is
+passed, and supports `--json` for structured output. Don't give unrelated custom
+components the names of SMILE's UI primitives (`Button`, `Card`, `Input`, ...):
+a local file with the same name replaces that primitive inside SMILE's built-in
+Views too. Use names like `MyButton` for new custom primitives. More:
+`coding/overrides.md`.
 
 The consent text is set in `design.js`:
 
@@ -184,10 +198,12 @@ reaches it, uses it and checks the experiment moves on. More:
 ## Commands
 
 ```bash
-pnpm dev          # dev server: experiment at /, dev tools at /dev/
-pnpm test:e2e     # end-to-end tests (Playwright)
-pnpm build        # production build
-pnpm preview      # run the production build locally
+pnpm dev                     # dev server: experiment at /, dev tools at /dev/
+pnpm smile eject --list      # list ejectable built-in, layout, form, UI, and library components
+pnpm smile eject <Name>      # copy a component into components/ for local editing (--with-deps, --dry-run, --force, --json)
+pnpm test:e2e                # end-to-end tests (Playwright)
+pnpm build                   # production build
+pnpm preview                 # run the production build locally
 ```
 
 The dev tools (`/dev/`) are always there under `pnpm dev`. Production builds

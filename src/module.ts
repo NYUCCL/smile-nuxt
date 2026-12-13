@@ -265,16 +265,40 @@ export default defineNuxtModule<ModuleOptions>({
       })
     }
 
-    // Aliases for layouts — layouts are copied into .nuxt/ so relative imports break;
-    // these aliases let layouts import dev components and composables reliably
+    // Aliases for layouts and ejected components (#9) — layouts are copied into
+    // .nuxt/ and ejected components live in the consumer's components/ folder,
+    // so relative imports into the module break without these aliases.
+    _nuxt.options.alias['#smile-runtime'] = runtimeDir
     _nuxt.options.alias['#smile-dev'] = resolver.resolve('./runtime/components/dev')
     _nuxt.options.alias['#smile-composables'] = resolver.resolve('./runtime/composables')
 
     // Resolve module dependencies so that .vue component files inside
-    // node_modules/@nyuccl/smile-nuxt/dist/runtime/ can import them correctly
+    // node_modules/@nyuccl/smile-nuxt/dist/runtime/ AND ejected components in
+    // the consumer's components/ folder can import them correctly
     // (pnpm strict isolation prevents Vite from resolving across package boundaries)
     for (const dep of ['lucide-vue-next', '@vueuse/core', 'motion']) {
       _nuxt.options.alias[dep] = dirname(_require.resolve(`${dep}/package.json`))
+    }
+    // UI/form runtime deps are aliased on Vite directly (not nuxt.options.alias)
+    // so .pnpm/ realpaths never leak into .nuxt/tsconfig.json and break mkdist dts.
+    _nuxt.options.vite.resolve = _nuxt.options.vite.resolve || {}
+    const uiDepAliases: Array<{ find: string, replacement: string }> = [
+      'reka-ui/date',
+      'reka-ui',
+      'vue-sonner/style.css',
+      'vue-sonner',
+      '@internationalized/date',
+      'class-variance-authority',
+    ].map(dep => ({ find: dep, replacement: fileURLToPath(import.meta.resolve(dep)) }))
+    if (Array.isArray(_nuxt.options.vite.resolve.alias)) {
+      _nuxt.options.vite.resolve.alias.push(...uiDepAliases)
+    }
+    else {
+      const existing = (_nuxt.options.vite.resolve.alias || {}) as Record<string, string>
+      _nuxt.options.vite.resolve.alias = {
+        ...Object.fromEntries(uiDepAliases.map(a => [a.find, a.replacement])),
+        ...existing,
+      }
     }
 
     // Dedupe shared singletons: when the module is installed into a consumer

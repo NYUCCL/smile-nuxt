@@ -85,6 +85,36 @@ component to `global: true` automatically. This means
 `design.js` resolve to your override, not the module's original.
 :::
 
+### Ejecting a component into your project
+
+To start from SMILE's existing implementation of a built-in view (or any
+layout, form, UI, or installed library component), copy it into your
+project's `components/` directory with `smile eject`:
+
+```bash
+# List every available component grouped by category
+pnpm smile eject --list
+
+# Copy a built-in view into components/DemographicSurveyView.vue
+pnpm smile eject DemographicSurveyView
+
+# Also copy local sibling components/helpers (e.g. StatusBar + SyncIndicator)
+pnpm smile eject StatusBar --with-deps
+
+# Preview what would be written without touching disk
+pnpm smile eject ThanksView --dry-run
+
+# Machine-readable JSON output (useful for scripts and coding agents)
+pnpm smile eject --list --json
+```
+
+`smile eject` rewrites internal relative imports automatically to
+`#smile-runtime/...`, adds a comment header recording the source package
+and version, and refuses to overwrite an existing local file unless you
+pass `--force`. Once the file is in `components/`, Nuxt resolves that
+component to your local copy, and the dev sidebar's **Source** row switches
+from `built-in` to `project override`.
+
 ### Customizing without overriding the whole view
 
 For the most common customizations — consent body text, debrief body text,

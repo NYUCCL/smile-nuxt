@@ -20,6 +20,9 @@
     }
   },
   "main": "./dist/module.mjs",
+  "bin": {
+    "smile": "./bin/smile.mjs"
+  },
   "typesVersions": {
     "*": {
       ".": [
@@ -28,7 +31,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "bin"
   ],
   "scripts": {
     "prepack": "nuxt-module-build build && node scripts/build-agent-docs.mjs",
