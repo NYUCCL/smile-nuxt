@@ -32,6 +32,7 @@ export const sidebar = [
       { text: 'Data storage', link: '/coding/datastorage' },
       { text: 'Server-side logic', link: '/coding/serverside' },
       { text: 'Testing', link: '/coding/testing' },
+      { text: 'Project Checks', link: '/coding/checks' },
 
       //{ text: '🔌 Server-side Computations', link: '/server' },
     ],

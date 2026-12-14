@@ -130,11 +130,12 @@ describe('SmileDevAppMenu', () => {
 
   // The list of modes is made when menu/devModes.js is first imported, so
   // the flag is set and the modules are imported again
-  it('on the local dev server, Docs is a mode between dashboard and the build settings', async () => {
+  it('on the local dev server, Docs and Project checks are modes between dashboard and the build settings', async () => {
     setFlags({ dev: true })
     vi.resetModules()
     const { DEV_MODES } = await import('../../src/runtime/components/dev/menu/devModes')
-    expect(DEV_MODES.map(m => m.view)).toEqual(['presentation', 'devmode', 'dashboard', 'docs', 'config'])
+    expect(DEV_MODES.map(m => m.view)).toEqual(['presentation', 'devmode', 'dashboard', 'docs', 'checks', 'config'])
     expect(DEV_MODES.find(m => m.view === 'docs')).toMatchObject({ label: 'Docs', command: 'docs' })
+    expect(DEV_MODES.find(m => m.view === 'checks')).toMatchObject({ label: 'Project checks', command: 'checks' })
   })
 })

@@ -27,6 +27,10 @@ const hasDocs = import.meta.dev
 const SmileDevDocsView = import.meta.dev
   ? defineAsyncComponent(() => import('#smile-dev/docs/SmileDevDocsView.vue'))
   : null
+// Project checks mode: local dev server only (reads project files via /_smile/checks)
+const ProjectChecksView = import.meta.dev
+  ? defineAsyncComponent(() => import('#smile-dev/checks/ProjectChecksView.vue'))
+  : null
 // The `:` command palette: local dev server only, like docs mode
 const DevCommandPalette = import.meta.dev
   ? defineAsyncComponent(() => import('#smile-dev/palette/DevCommandPalette.vue'))
@@ -110,6 +114,11 @@ useHead({ htmlAttrs: { class: htmlColorMode } })
           <SmileDevDocsView
             v-else-if="hasDocs && api.store.dev.mainView === 'docs'"
           />
+
+          <!-- Project Checks Mode - static + runtime readiness checks (#65) -->
+          <DevScope v-else-if="ProjectChecksView && api.store.dev.mainView === 'checks'">
+            <ProjectChecksView />
+          </DevScope>
 
           <!-- Developer Mode - Full interface with toolbar, sidebar, console -->
           <template v-else>

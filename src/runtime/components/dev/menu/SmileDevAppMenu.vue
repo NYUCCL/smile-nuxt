@@ -1,4 +1,5 @@
 <script setup>
+import { onMounted, ref } from 'vue'
 import { Moon, Settings, SquareChevronRight, Sun, SunMoon, UserRound } from 'lucide-vue-next'
 import { useSmileColorMode } from '../../../composables/useColorMode'
 import { useDevTheme } from '../../../composables/useDevPalette'
@@ -40,6 +41,22 @@ function selectMode(view) {
  */
 const { mode: globalColorModeRaw, toggle: toggleGlobalColorMode, system } = useSmileColorMode('global')
 const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
+
+// Lightweight check count badge for the Checks rail button (dev server only)
+const checkBadge = ref({ count: 0, hasError: false })
+if (import.meta.dev && !import.meta.env?.VITEST) {
+  onMounted(async () => {
+    try {
+      const res = await fetch('/_smile/checks', { headers: { accept: 'application/json' } })
+      if (!res.ok) return
+      const body = await res.json()
+      const errors = body?.counts?.error || 0
+      const warns = body?.counts?.warn || 0
+      checkBadge.value = { count: errors + warns, hasError: errors > 0 }
+    }
+    catch { /* ignore when endpoint is unavailable */ }
+  })
+}
 </script>
 
 <template>
@@ -69,7 +86,7 @@ const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
         >
           <SidebarMenuItem>
             <SidebarMenuButton
-              class="sd-rail-btn"
+              class="sd-rail-btn relative"
               :class="api.store.dev.mainView === mode.view
                 ? 'bg-sd-selected text-sd-selected-fg hover:!bg-sd-selected-hover'
                 : 'hover:!bg-sd-hover'"
@@ -78,6 +95,13 @@ const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
               @click="selectMode(mode.view)"
             >
               <component :is="mode.icon" />
+              <span
+                v-if="mode.view === 'checks' && checkBadge.count > 0"
+                class="sd-rail-badge"
+                :class="checkBadge.hasError ? 'is-error' : 'is-warn'"
+              >
+                {{ checkBadge.count > 9 ? '9+' : checkBadge.count }}
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <!-- Above the line: what participants and an audience see. Below: the developer's tools -->
@@ -183,5 +207,30 @@ const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 .sd-rail-btn :deep(svg) {
   width: 18px;
   height: 18px;
+}
+
+.sd-rail-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  border: 1px solid var(--sd-line);
+}
+
+.sd-rail-badge.is-warn {
+  background-color: var(--sd-warn-bg);
+  color: var(--sd-warn);
+}
+
+.sd-rail-badge.is-error {
+  background-color: var(--sd-error-bg);
+  color: var(--sd-error);
 }
 </style>

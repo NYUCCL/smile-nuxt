@@ -142,6 +142,30 @@ try {
   if (missingFiles.length) throw new Error(`The scaffold is missing ${missingFiles.join(', ')}`)
   console.log(`  ${pages.length} docs pages in node_modules; ${agentFiles.length} agent files in the project`)
 
+  // A fresh scaffold should trigger the expected template-leftover warnings
+  // in `pnpm smile:check`, exit 0 by default, and exit non-zero with --strict (#65).
+  log('Checking `pnpm smile:check` on the fresh scaffold …')
+  const checkJson = execFileSync('pnpm', ['smile:check', '--json'], { cwd: projectDir, env, encoding: 'utf8' })
+  const checkReport = JSON.parse(checkJson)
+  const foundIds = new Set((checkReport.findings || []).map(f => f.id))
+  const expectedIds = ['consent-placeholder', 'debrief-placeholder', 'template-logo', 'template-task', 'placeholder-config']
+  const missingChecks = expectedIds.filter(id => !foundIds.has(id))
+  if (missingChecks.length) {
+    throw new Error(`pnpm smile:check missed expected starter warnings: ${missingChecks.join(', ')} (got: ${[...foundIds].join(', ')})`)
+  }
+  if (checkReport.counts.error !== 0) {
+    throw new Error(`pnpm smile:check reported unexpected errors on fresh scaffold: ${JSON.stringify(checkReport.findings.filter(f => f.severity === 'error'))}`)
+  }
+  let strictFailed = false
+  try {
+    execFileSync('pnpm', ['smile:check', '--strict', '--json'], { cwd: projectDir, env, stdio: 'pipe' })
+  }
+  catch {
+    strictFailed = true
+  }
+  if (!strictFailed) throw new Error('pnpm smile:check --strict should exit non-zero on a fresh scaffold with warnings')
+  console.log(`  pnpm smile:check reported ${checkReport.counts.warn} starter warnings (and --strict exited non-zero)`)
+
   // With the dev tools included (SMILE_DEV_TOOLS=include), the case where Docs
   // mode could leak: it exists only under `nuxt dev`, so the build must have
   // none of it (view, styles, route, renderer, Shiki), client or server.

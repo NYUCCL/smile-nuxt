@@ -212,6 +212,7 @@ never print or commit secrets, and verify the live URL anonymously. More:
 
 ```bash
 pnpm dev                     # dev server: experiment at /, dev tools at /dev/
+pnpm smile:check             # check readiness before deploying (--strict, --json, --only <area>, --explain <id>)
 pnpm smile eject --list      # list ejectable built-in, layout, form, UI, and library components
 pnpm smile eject <Name>      # copy a component into components/ for local editing (--with-deps, --dry-run, --force, --json)
 pnpm test:e2e                # end-to-end tests (Playwright)

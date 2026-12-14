@@ -11,6 +11,7 @@
     "preview": "nuxt preview",
     "dev:prepare": "nuxt prepare",
     "postinstall": "bash scripts/generate_git_env.sh || true",
+    "smile:check": "smile check",
     "smile:hash-password": "node scripts/hash-password.js",
     "smile:setup-deploy": "bash scripts/setup-deploy.sh",
     "test:e2e": "playwright test",

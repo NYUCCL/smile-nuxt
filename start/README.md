@@ -68,9 +68,11 @@ This template includes a GitHub Action (`.github/workflows/deploy.yml`) that aut
 
 Push to `main` and your experiment will be live.
 
-### Local preview
+### Local preview & pre-deploy checks
 
 ```bash
+pnpm smile:check            # Check for template leftovers, CSS/asset/deploy issues
+pnpm smile:check --strict   # Same, exiting non-zero on any warning (for CI)
 pnpm build                  # Build for production
 pnpm preview                # Preview production build locally
 ```

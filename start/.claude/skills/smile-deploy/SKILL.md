@@ -50,10 +50,12 @@ git remote -v
 test -f .vercel/project.json && cat .vercel/project.json || echo "no .vercel/project.json"
 test -f .env.local && echo ".env.local exists" || echo "no .env.local"
 test -f "$HOME/.smile/deploy.env" && echo "~/.smile/deploy.env exists" || echo "no ~/.smile/deploy.env"
+pnpm smile:check --json 2>&1 || true
 ```
 
 Summarize what is already ready vs missing in a short checklist (3–6 lines) at
-the start of your first reply.
+the start of your first reply, including any `pnpm smile:check` warnings or
+errors that should be resolved before launching to real participants.
 
 ---
 

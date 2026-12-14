@@ -130,7 +130,7 @@ describe('the module definition', () => {
   })
 
   it('lists nothing to preload, loads the views\' files ahead, and leaves the dev tools out of a build by default', () => {
-    expect(definition.defaults).toEqual({ preloadImages: [], preloadVideos: [], preloadAhead: true, devTools: false })
+    expect(definition.defaults).toEqual({ preloadImages: [], preloadVideos: [], preloadAhead: true, devTools: false, check: { ignore: {} } })
   })
 })
 

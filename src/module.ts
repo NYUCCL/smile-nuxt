@@ -6,8 +6,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import type { Dirent } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import { createDevConfigHandler, DEV_CONFIG_ROUTE } from './devconfig/handler'
+import { createDevChecksHandler, DEV_CHECKS_ROUTE } from './check-handler'
 import { buildComponentSourcesManifest, type ComponentSourceManifest } from './component-sources'
 import { renderIconTags } from './runtime/server/dev/iconTags.js'
+import { formatBuildSummary, runChecks } from './runtime/check/index.js'
 
 // Module options TypeScript interface definition
 export interface ModuleOptions {
@@ -37,6 +39,13 @@ export interface ModuleOptions {
    * and preview deploys can differ. `nuxt dev` always has them.
    */
   devTools?: boolean
+  /**
+   * Configuration for `pnpm smile:check` (#65). Silence individual checks with
+   * a reason string, e.g. `{ ignore: { 'consent-placeholder': 'pilot only' } }`.
+   */
+  check?: {
+    ignore?: Record<string, string>
+  }
 }
 
 export default defineNuxtModule<ModuleOptions>({
@@ -50,6 +59,9 @@ export default defineNuxtModule<ModuleOptions>({
     preloadVideos: [],
     preloadAhead: true,
     devTools: false,
+    check: {
+      ignore: {},
+    },
   },
   // The runtime's stores are Pinia stores, so the module installs @pinia/nuxt.
   // Nuxt skips this when the project's `modules` already lists it.
@@ -162,6 +174,46 @@ export default defineNuxtModule<ModuleOptions>({
             () => _nuxt.options.vite.server?.allowedHosts,
           ),
         },
+      })
+      addDevServerHandler({
+        route: DEV_CHECKS_ROUTE,
+        handler: {
+          nuxt: createDevChecksHandler(
+            () => ({
+              projectDir: _nuxt.options.rootDir,
+              envDir: envDir(),
+              runtimeDir,
+              ignore: _options.check?.ignore,
+            }),
+            () => _nuxt.options.vite.server?.allowedHosts,
+          ),
+        },
+      })
+    }
+
+    // Print a compact project check summary at the end of production builds (#65).
+    // Never fails the build by default — use `pnpm smile:check --strict` to gate CI.
+    if (!_nuxt.options.dev) {
+      const checkLogger = useLogger('smile')
+      _nuxt.hook('build:done', () => {
+        try {
+          const envDir = resolve(_nuxt.options.rootDir, _nuxt.options.vite.envDir || '.')
+          const report = runChecks({
+            projectDir: _nuxt.options.rootDir,
+            envDir,
+            runtimeDir,
+            ignore: _options.check?.ignore,
+            skipGit: true,
+          })
+          const summary = formatBuildSummary(report)
+          if (report.counts.error > 0 || report.counts.warn > 0) {
+            checkLogger.warn(summary)
+          }
+          else {
+            checkLogger.info(summary)
+          }
+        }
+        catch { /* never fail a build because of static checks */ }
       })
     }
 
