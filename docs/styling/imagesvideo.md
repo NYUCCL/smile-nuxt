@@ -17,7 +17,7 @@ There are two places for files in a <SmileText/> project.
 
 Files in `public/` at the top of your project are copied into the build as
 they are, with the same names. The starter already has two there
-(`universitylogo.png` and `helpus.png`). Refer to them with a path starting
+(`universitylogo.png` and `helpus.svg`). Refer to them with a path starting
 with `/`:
 
 ```html
