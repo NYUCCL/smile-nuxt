@@ -11,3 +11,6 @@ SMILE's full docs, for the installed version, are in
 and search with the path given explicitly (node_modules is gitignored). When
 the docs and the code in `node_modules/@nyuccl/smile-nuxt/dist/runtime/`
 disagree, the code wins.
+
+For setting up or troubleshooting a cloud deployment, follow the runbook in
+`.claude/skills/smile-deploy/SKILL.md`.

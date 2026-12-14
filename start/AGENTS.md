@@ -195,6 +195,19 @@ reaches it, uses it and checks the experiment moves on. More:
 - Wrap task content in `ConstrainedTaskWindow` so it respects the window size
 - SFC order: `<script setup>`, `<template>`, `<style>`
 
+## Deploying
+
+The default cloud stack is GitHub Actions (`.github/workflows/deploy.yml`) +
+Vercel + Turso, using the `gh`, `vercel`, and `turso` CLIs. Alternative Nitro
+hosts (`NITRO_PRESET=netlify`, `cloudflare-pages`, `node-server`) and
+libSQL/SQLite databases (`TURSO_DATABASE_URL`) are also supported.
+
+When asked to set up, change, or debug a deployment, follow the interactive
+runbook in `.claude/skills/smile-deploy/SKILL.md`: inspect installed CLIs and
+auth state first, guide the user through any missing logins or account choices,
+never print or commit secrets, and verify the live URL anonymously. More:
+`recruit/deploying.md`.
+
 ## Commands
 
 ```bash

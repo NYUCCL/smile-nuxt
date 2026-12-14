@@ -28,6 +28,7 @@ Then ask in plain language, for example:
 - "How do I show the trials in a random order?"
 - "Make a task where people press F or J to say whether a word is a noun,
   with 20 trials, and record the response and reaction time."
+- "Set up cloud deployment for this experiment."
 - "Add a test that goes through my new task."
 
 Run `pnpm dev` in another terminal so you can try what the agent makes at
@@ -57,9 +58,10 @@ The template includes files that agents read when they start in the folder:
 | File | Read by | What it says |
 |---|---|---|
 | `AGENTS.md` | Codex, Cursor and most other agents | The project layout, auto-imports, the timeline in `design.js`, the API, recording data, overriding built-ins, styling, tests and conventions, and where the docs are |
-| `CLAUDE.md` | Claude Code | Loads `AGENTS.md`, and points to the `smile-docs` skill |
+| `CLAUDE.md` | Claude Code | Loads `AGENTS.md`, and points to the `smile-docs` and `smile-deploy` skills |
 | `.claude/skills/smile-docs/` | Claude Code | A skill that answers questions about <SmileText/> from the installed docs and cites the page it used |
-| `.cursor/rules/smile.mdc` | Cursor | Points to `AGENTS.md` and the docs |
+| `.claude/skills/smile-deploy/` | Claude Code (and referenced from `AGENTS.md`) | An interactive runbook that checks provider CLIs (`gh`, `vercel`, `turso`, or alternative Nitro/libSQL targets), guides you through missing setup, configures secrets, and verifies the live deploy |
+| `.cursor/rules/smile.mdc` | Cursor | Points to `AGENTS.md`, the docs, and the `smile-deploy` skill |
 
 The guide in `AGENTS.md` steers the agent toward the way <SmileText/> is
 meant to be used, so new components fit in with the built-in ones:

@@ -49,6 +49,8 @@ that point coding agents (Claude Code, Cursor, Codex and others) there:
 - `CLAUDE.md`: points Claude Code at `AGENTS.md`
 - `.claude/skills/smile-docs/`: a skill that answers SMILE questions from
   the installed docs
+- `.claude/skills/smile-deploy/`: a skill that guides you through configuring
+  and verifying a live deployment with provider CLIs
 - `.cursor/rules/smile.mdc`: the same pointer for Cursor
 
 These files don't change when you update, since they only point at the
