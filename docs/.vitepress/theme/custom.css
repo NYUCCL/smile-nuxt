@@ -590,50 +590,146 @@ mark {
   white-space: pre-wrap;
 }
 
+/**
+ * Home page: the scene (HomeScene.vue) and the hero text on top of it
+ * -------------------------------------------------------------------------- */
+
+/* Lengths the scene and the hero text share.
+   --town-logo-w: the width of the SMILE letters
+   --town-u: one "letter unit" (the letters are 1350 wide)
+   --town-logo-left: where the letters start
+   --town-horizon: how far down the page the sky meets the ground
+   --town-hero-room: the height kept for the hero text in the narrow layout */
 :root {
-  --vp-home-hero-image-background-image: url('/images/smiletown.png');
-  --vp-home-hero-image-filter: blur(0px);
+  --town-logo-w: min(84vw, 520px);
+  --town-u: calc(var(--town-logo-w) / 1350);
+  --town-logo-left: calc((100vw - var(--town-logo-w)) / 2);
+  --town-hero-room: 300px;
+  --town-horizon: calc(var(--vp-nav-height) + 24px + var(--town-hero-room) + 36px + var(--town-u) * 420);
 }
 
-.VPHomeHero {
+@media (min-width: 640px) {
+  :root {
+    --town-hero-room: 250px;
+  }
+}
+
+/* Wide: the letters stand at the right, the hero text is at their left */
+@media (min-width: 960px) {
+  :root {
+    --town-logo-w: min(42vw, 640px);
+    --town-logo-right: calc(max(3vw, (100vw - 1440px) / 2) + var(--town-u) * 140);
+    --town-text-left: max(64px, calc((100vw - 1440px) / 2 + 64px));
+    --town-logo-left: calc(100vw - var(--town-logo-w) - var(--town-logo-right));
+    --town-horizon: clamp(470px, 56vh, 600px);
+  }
+}
+
+.Layout {
   position: relative;
-  min-height: 70vh;
+}
+
+.Layout.has-town > .VPContent,
+.Layout.has-town > .VPFooter {
+  position: relative;
   z-index: 1;
 }
 
-/* Create a pseudo-element for the full-screen background */
-.VPHomeHero::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: var(--vp-home-hero-image-background-image);
-  background-size: cover;
-  background-position: top right;
-  background-repeat: no-repeat;
-  background-position-y: calc(0px - max(0px, (100vw - 900px) * 0.5));
-  z-index: -1;
-  overflow: hidden;
+/* The hero starts at the top of the page, like the scene (its own padding
+   keeps the text clear of the nav bar) */
+.Layout.has-town > .VPContent {
+  margin-top: 0;
+  padding-top: 0;
 }
 
-/* Adjust content elements for better visibility on the background */
-.VPHomeHero .container,
-.VPHomeHero .main {
-  position: relative;
-  z-index: 1;
+/* The page is at least as tall as the meadow the people stand on */
+.Layout.has-town .VPHome {
+  min-height: calc(var(--town-horizon) + var(--town-u) * 800 + 40px);
+  margin-bottom: 0;
 }
 
-/* Optional: Add an overlay to improve text readability */
-.VPHomeHero::after {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
+/* The hero is the sky: its text sits on the bottom of it. Narrow: above the
+   letters. Wide: beside them, ending just above the horizon. */
+.Layout.has-town .VPHomeHero {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  height: var(--town-horizon);
+  margin: 0;
+  padding: var(--vp-nav-height) 24px calc(var(--town-u) * 420 + 36px);
+}
+
+.Layout.has-town .VPHomeHero .container {
   width: 100%;
-  height: 100%;
-  z-index: -1;
+}
+
+.Layout.has-town .VPHome .main {
+  margin-top: 0;
+}
+
+/* Narrow: centered, like the letters under it. The nav bar is in the page's
+   flow here (it is fixed in wide windows), so the hero starts below it. */
+@media (max-width: 959px) {
+  .Layout.has-town .VPHomeHero {
+    height: calc(var(--town-horizon) - var(--vp-nav-height));
+    padding-top: 0;
+  }
+
+  .Layout.has-town .VPHome {
+    min-height: calc(var(--town-horizon) - var(--vp-nav-height) + var(--town-u) * 800 + 40px);
+  }
+
+  .Layout.has-town .VPHomeHero .main {
+    margin-left: auto;
+    margin-right: auto;
+    text-align: center;
+  }
+
+  .Layout.has-town .VPHomeHero .heading .text {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .Layout.has-town .VPHomeHero .actions {
+    justify-content: center;
+  }
+}
+
+@media (min-width: 960px) {
+  .Layout.has-town .VPHome {
+    min-height: max(100vh, calc(var(--town-horizon) + var(--town-u) * 1200));
+  }
+
+  .Layout.has-town .VPHomeHero {
+    padding: var(--vp-nav-height) 64px 30px;
+  }
+
+  /* The text and the letters are one composition, up to 1440px wide */
+  .Layout.has-town .VPHomeHero .container {
+    max-width: none;
+    margin: 0;
+    padding-left: calc(var(--town-text-left) - 64px);
+  }
+
+  /* The text keeps clear of the letters */
+  .Layout.has-town .VPHomeHero .main {
+    width: auto;
+    max-width: calc(var(--town-logo-left) - var(--town-text-left) - 36px);
+  }
+
+  .Layout.has-town .VPHomeHero .heading .text {
+    max-width: none;
+  }
+
+  .Layout.has-town .VPHomeHero .heading .text {
+    font-size: clamp(38px, 4.3vw, 56px);
+    line-height: 1.14;
+  }
+}
+
+.dark .Layout.has-town .VPHome .text {
+  color: #f3ecd2 !important;
 }
 
 /* Target the footer only on home layout */
@@ -703,6 +799,10 @@ html[class*='index'] .VPFooter a:hover {
 
 .VPNavBarTitle {
   color: #32363f !important;
+}
+
+.dark .VPNavBarTitle {
+  color: var(--vp-c-text-1) !important;
 }
 
 /* Diagrams come in a light and a dark copy (.vitepress/darkFigures.mjs) */

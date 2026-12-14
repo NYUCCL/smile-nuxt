@@ -3,6 +3,7 @@ import DefaultTheme from 'vitepress/theme'
 import DarkModeImage from './DarkModeImage.vue'
 import GureckisLabText from './GureckisLabText.vue'
 import SmileText from './SmileText.vue'
+import Layout from './Layout.vue'
 import { TwoCol, TitleTwoCol, ConstrainedTaskWindow, ConstrainedPage } from '@/runtime/components/layouts'
 import { Button } from '@/runtime/components/ui/button'
 import { Badge } from '@/runtime/components/ui/badge'
@@ -28,6 +29,7 @@ import './custom.css'
 
 export default {
   ...DefaultTheme,
+  Layout,
   enhanceApp({ app }) {
     app.component('DarkModeImage', DarkModeImage)
     app.component('GureckisLabText', GureckisLabText)
