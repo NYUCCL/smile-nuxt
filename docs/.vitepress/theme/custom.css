@@ -698,7 +698,29 @@ mark {
 
 @media (min-width: 960px) {
   .Layout.has-town .VPHome {
-    min-height: max(100vh, calc(var(--town-horizon) + var(--town-u) * 1200));
+    min-height: max(100vh, calc(var(--town-horizon) + var(--town-u) * 700));
+  }
+
+  /* The footer is on the meadow, under the hero text, inside the first
+     screen: nothing to scroll to when the window is tall enough for the
+     people */
+  .Layout.has-town > .VPFooter {
+    position: absolute;
+    left: var(--town-text-left);
+    bottom: 0;
+    padding: 0 0 22px;
+    text-align: left;
+  }
+
+  .Layout.has-town > .VPFooter .container {
+    margin: 0;
+    text-align: left;
+  }
+
+  .Layout.has-town > .VPFooter .message,
+  .Layout.has-town > .VPFooter .copyright {
+    font-size: 13px;
+    line-height: 20px;
   }
 
   .Layout.has-town .VPHomeHero {

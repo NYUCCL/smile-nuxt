@@ -22,14 +22,17 @@ const src = name => withBase(`/images/town/${name}.svg`)
 
 // The people. w: width; shadow: the patch of shade under their feet.
 const people = [
-  { name: 'laptop', x: -174, y: 198, w: 224, n: [14, 292], shadow: [1.1, 0.5] },
-  { name: 'walker', x: 119, y: 585, w: 207, n: [286, 640], shadow: [0.95, 0.5] },
+  // light: a screen that lights the person at night. [screen x, y, face x, y] in % of the picture;
+  // face, body: how strongly it lights the face and what is around the screen; halo: the screen
+  // itself glows (it faces us)
+  { name: 'laptop', x: -174, y: 198, w: 224, n: [14, 292], shadow: [1.1, 0.5], light: [60, 47, 52, 24], face: 0, body: 0.36 },
+  { name: 'walker', x: 119, y: 585, w: 207, n: [286, 640], shadow: [0.95, 0.5], light: [13, 27, 46, 13], face: 0.16, body: 0.65, halo: true },
   { name: 'girl', x: 420, y: 327, w: 170, n: [392, 334], shadow: [0.8, 0.45] },
   { name: 'cheer', x: 616, y: 115, w: 218, shadow: [0.75, 0.38] },
   { name: 'woman', x: 794, y: 460, w: 162, n: [676, 452], shadow: [1.1, 0.5] },
   { name: 'shake', x: 1068, y: 460, w: 407, n: [900, 652], shadow: [1.02, 0.52] },
   // Sits on the E: in front of the letters although his feet are above their baseline
-  { name: 'sitter', x: 968, y: -14, w: 130, z: 1002 },
+  { name: 'sitter', x: 968, y: -14, w: 130, z: 1002, light: [36, 47, 44, 20], face: 0, body: 0.36 },
 ]
 
 // Flowers and grass: [kind, x of the center, y, width]
@@ -67,14 +70,19 @@ const footGrass = [30, 150, 262, 372, 520, 640, 742, 868, 1010, 1100, 1212, 1318
 // Clouds: left edge in % of the window, height above the horizon and width in
 // letter units, and how long one drift takes
 const clouds = [
-  { name: 'a', left: 54, up: 470, w: 620, drift: 95 },
-  { name: 'b', left: 74, up: 900, w: 500, drift: 120 },
-  { name: 'c', left: 78, up: 660, w: 400, drift: 80 },
-  { name: 'd', left: 33, up: 860, w: 330, drift: 105 },
-  { name: 'e', left: 3, up: 110, w: 230, drift: 130 },
-  { name: 'f', left: 14, up: 760, w: 170, drift: 150 },
-  { name: 'g', left: 88, up: 250, w: 240, drift: 110 },
-  { name: 'g', left: 44, up: 190, w: 230, drift: 140 },
+  { name: 'a', left: 54, up: 470, w: 620, cross: 170 },
+  { name: 'b', left: 74, up: 900, w: 500, cross: 215 },
+  { name: 'c', left: 78, up: 660, w: 400, cross: 190 },
+  { name: 'd', left: 33, up: 860, w: 330, cross: 240 },
+  { name: 'e', left: 3, up: 110, w: 230, cross: 290 },
+  { name: 'f', left: 14, up: 760, w: 170, cross: 320 },
+  { name: 'g', left: 88, up: 250, w: 240, cross: 270 },
+  { name: 'g', left: 44, up: 190, w: 230, cross: 305 },
+  // These four start off the edges or in the gaps, so a new cloud comes in every 20 seconds or so
+  { name: 'c', left: -10, up: 560, w: 300, cross: 205 },
+  { name: 'd', left: 24, up: 380, w: 280, cross: 255 },
+  { name: 'f', left: 64, up: 330, w: 190, cross: 300 },
+  { name: 'e', left: 97, up: 720, w: 260, cross: 230 },
 ]
 
 /** A small repeatable random number generator, so the server and the browser draw the same sky */
@@ -107,6 +115,23 @@ const fireflies = Array.from({ length: 9 }, () => ({
   y: Math.round(60 + rand() * 700),
   delay: +(rand() * 7).toFixed(1),
   time: +(5 + rand() * 5).toFixed(1),
+}))
+
+/** Day: butterflies over the grass and flowers. x, y in letter units; dx, dy: how far each one wanders (px). */
+const wingColors = ['#fdf3df', '#f7a8b8', '#f39613', '#9fd0e6']
+const butterflies = [
+  [-170, 470], [130, -60], [820, 520], [1130, 180],
+].map(([x, y], i) => ({
+  x,
+  y,
+  color: wingColors[i],
+  dx: Math.round(50 + rand() * 60) * (rand() < 0.5 ? -1 : 1),
+  dy: Math.round(24 + rand() * 30),
+  time: +(15 + rand() * 12).toFixed(1),
+  delay: +(rand() * 20).toFixed(1),
+  flap: +(0.24 + rand() * 0.12).toFixed(2),
+  // The one out on the left is left out in narrow windows
+  wideOnly: x < 0,
 }))
 </script>
 
@@ -173,12 +198,13 @@ const fireflies = Array.from({ length: 9 }, () => ({
       :key="`c${i}`"
       class="town-cloud"
       :style="{
-        'left': `${c.left}%`,
+        '--left': `${c.left}%`,
         '--up': c.up,
         '--w': c.w,
         '--mask': `url(${src(`cloud-${c.name}`)})`,
-        'animationDuration': `${c.drift}s`,
-        'animationDelay': `${-c.drift * ((i * 0.37) % 1)}s`,
+        'animationDuration': `${c.cross}s`,
+        // Starts part of the way across, about `left` % from the left edge
+        'animationDelay': `${-c.cross * (c.left + 12) / 124}s`,
       }"
     />
 
@@ -261,6 +287,66 @@ const fireflies = Array.from({ length: 9 }, () => ({
           :src="src(p.name)"
           alt=""
         >
+        <template v-if="p.light">
+          <!-- Night: the screen's light on him (cut to his outline), and the screen's own glow -->
+          <span
+            class="town-screenlight"
+            :style="{
+              '--img': `url(${src(p.name)})`,
+              '--lx': `${p.light[0]}%`,
+              '--ly': `${p.light[1]}%`,
+              '--fx': `${p.light[2]}%`,
+              '--fy': `${p.light[3]}%`,
+              '--face': p.face,
+              '--body': p.body,
+            }"
+          />
+          <span
+            v-if="p.halo"
+            class="town-screenglow"
+            :style="{ '--lx': `${p.light[0]}%`, '--ly': `${p.light[1]}%` }"
+          />
+        </template>
+      </span>
+
+      <span
+        v-for="(b, i) in butterflies"
+        :key="`b${i}`"
+        :class="['town-butterfly', { 'is-wide-only': b.wideOnly }]"
+        :style="{
+          '--x': b.x,
+          '--y': b.y,
+          '--dx': `${b.dx}px`,
+          '--dy': `${b.dy}px`,
+          '--flap': `${b.flap}s`,
+          'animationDelay': `${-b.delay}s`,
+          'animationDuration': `${b.time}s`,
+        }"
+      >
+        <svg
+          viewBox="0 0 24 20"
+          aria-hidden="true"
+        >
+          <g
+            class="town-butterfly-wings"
+            :fill="b.color"
+            stroke="#2b2a22"
+            stroke-width="1"
+            stroke-linejoin="round"
+          >
+            <path d="M12 9.5C9 2 1.5 1 2 6.5c.3 3 5.5 4.3 10 3.500z" />
+            <path d="M12 10.500C7.5 10.5 3 13 4.8 16.800c1.7 3 6-.800 7.2-5.800z" />
+            <path d="M12 9.500c3-7.5 10.5-8.5 10-3-.300 3-5.5 4.3-10 3.500z" />
+            <path d="M12 10.500c4.5 0 9 2.5 7.2 6.3-1.7 3-6-.800-7.2-5.800z" />
+          </g>
+          <ellipse
+            cx="12"
+            cy="10.2"
+            rx="1.1"
+            ry="5"
+            fill="#2b2a22"
+          />
+        </svg>
       </span>
 
       <span
@@ -360,7 +446,8 @@ const fireflies = Array.from({ length: 9 }, () => ({
   -webkit-mask: var(--mask) center bottom / contain no-repeat;
   mask: var(--mask) center bottom / contain no-repeat;
   transform: translateY(-100%);
-  animation: town-drift linear infinite alternate;
+  left: 0;
+  animation: town-drift linear infinite;
 }
 
 .dark .town-cloud {
@@ -370,11 +457,11 @@ const fireflies = Array.from({ length: 9 }, () => ({
 
 @keyframes town-drift {
   from {
-    transform: translate(-2.5vw, -100%);
+    transform: translate(-100%, -100%);
   }
 
   to {
-    transform: translate(2.5vw, -100%);
+    transform: translate(100vw, -100%);
   }
 }
 
@@ -497,6 +584,123 @@ const fireflies = Array.from({ length: 9 }, () => ({
   opacity: 0.5;
 }
 
+/* Night: a phone's screen lights the person holding it */
+.town-screenlight,
+.town-screenglow {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.dark .town-screenlight,
+.dark .town-screenglow {
+  display: block;
+}
+
+.town-screenlight {
+  inset: 0;
+  background:
+    radial-gradient(26% 10% at var(--fx) var(--fy), rgba(150, 200, 255, var(--face)) 0%, rgba(130, 185, 250, calc(var(--face) / 2)) 55%, transparent 100%),
+    radial-gradient(44% 17% at var(--lx) var(--ly), rgba(170, 212, 255, var(--body)) 0%, rgba(140, 190, 255, calc(var(--body) / 3)) 45%, transparent 100%);
+  mix-blend-mode: screen;
+  -webkit-mask: var(--img) center / 100% 100% no-repeat;
+  mask: var(--img) center / 100% 100% no-repeat;
+}
+
+.town-screenglow {
+  left: var(--lx);
+  top: var(--ly);
+  width: 46%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(226, 242, 255, 0.95) 0%,
+    rgba(170, 214, 255, 0.5) 14%,
+    rgba(150, 200, 255, 0.16) 40%,
+    transparent 70%
+  );
+  animation: town-screen 7s ease-in-out infinite;
+}
+
+@keyframes town-screen {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+
+  45% {
+    opacity: 1;
+  }
+
+  52% {
+    opacity: 0.7;
+  }
+
+  60% {
+    opacity: 1;
+  }
+}
+
+/* Day: butterflies. Each wanders around its own spot while its wings beat. */
+.town-butterfly {
+  position: absolute;
+  left: calc(var(--town-u) * var(--x));
+  top: calc(var(--town-u) * var(--y));
+  width: max(13px, calc(var(--town-u) * 38));
+  z-index: 3000;
+  animation: town-butterfly ease-in-out infinite;
+}
+
+.town-butterfly svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.town-butterfly-wings {
+  transform-origin: 12px 10px;
+  animation: town-flap var(--flap, 0.3s) ease-in-out infinite alternate;
+}
+
+.dark .town-butterfly {
+  display: none;
+}
+
+@keyframes town-flap {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0.22);
+  }
+}
+
+@keyframes town-butterfly {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(-8deg);
+  }
+
+  18% {
+    transform: translate(calc(var(--dx) * 0.45), calc(var(--dy) * -1)) rotate(14deg);
+  }
+
+  37% {
+    transform: translate(var(--dx), calc(var(--dy) * -0.3)) rotate(-4deg);
+  }
+
+  55% {
+    transform: translate(calc(var(--dx) * 0.7), calc(var(--dy) * 0.8)) rotate(-18deg);
+  }
+
+  76% {
+    transform: translate(calc(var(--dx) * 0.15), calc(var(--dy) * -0.6)) rotate(10deg);
+  }
+}
+
 .town-firefly {
   display: none;
   position: absolute;
@@ -544,7 +748,8 @@ const fireflies = Array.from({ length: 9 }, () => ({
     z-index: var(--z, calc(1000 + var(--yn, var(--y))));
   }
 
-  .town-it.is-wide-only {
+  .town-it.is-wide-only,
+  .town-butterfly.is-wide-only {
     display: none;
   }
 
@@ -556,11 +761,15 @@ const fireflies = Array.from({ length: 9 }, () => ({
 @media (prefers-reduced-motion: reduce) {
   .town-cloud,
   .town-star.is-twinkling,
-  .town-firefly {
+  .town-firefly,
+  .town-butterfly,
+  .town-butterfly-wings,
+  .town-screenglow {
     animation: none;
   }
 
   .town-cloud {
+    left: var(--left);
     transform: translateY(-100%);
   }
 
