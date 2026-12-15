@@ -31,8 +31,16 @@ describe('docs: no unused images or videos', () => {
   })
 
   it('every media file is referenced', () => {
+    // HomeScene.vue loads /images/town/<name>.svg by stem (and clouds via `cloud-${c.name}`)
+    const isTownPieceUsed = (f) => {
+      if (!relative(docsDir, f).replace(/\\/g, '/').startsWith('public/images/town/')) return false
+      const stem = basename(f, '.svg')
+      if (source.includes(`'${stem}'`) || source.includes(`"${stem}"`)) return true
+      const cloud = stem.match(/^cloud-([a-z])$/)
+      return Boolean(cloud && source.includes(`name: '${cloud[1]}'`))
+    }
     // x.dark.webp is used wherever x.webp is (darkFigures.mjs pairs them)
-    const used = f => source.includes(basename(f)) || source.includes(basename(f).replace(/\.dark\.webp$/, '.webp'))
+    const used = f => source.includes(basename(f)) || source.includes(basename(f).replace(/\.dark\.webp$/, '.webp')) || isTownPieceUsed(f)
     const unused = media.filter(f => !used(f)).map(f => relative(docsDir, f))
     expect(unused, 'delete these, or use them on a page').toEqual([])
   })

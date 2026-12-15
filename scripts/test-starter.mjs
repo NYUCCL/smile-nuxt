@@ -145,7 +145,7 @@ try {
   // A fresh scaffold should trigger the expected template-leftover warnings
   // in `pnpm smile:check`, exit 0 by default, and exit non-zero with --strict (#65).
   log('Checking `pnpm smile:check` on the fresh scaffold …')
-  const checkJson = execFileSync('pnpm', ['smile:check', '--json'], { cwd: projectDir, env, encoding: 'utf8' })
+  const checkJson = execFileSync('pnpm', ['--silent', 'smile:check', '--json'], { cwd: projectDir, env, encoding: 'utf8' })
   const checkReport = JSON.parse(checkJson)
   const foundIds = new Set((checkReport.findings || []).map(f => f.id))
   const expectedIds = ['consent-placeholder', 'debrief-placeholder', 'template-logo', 'template-task', 'placeholder-config']

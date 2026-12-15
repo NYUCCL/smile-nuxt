@@ -2,7 +2,7 @@
 description: "Run pnpm smile:check before deploying to catch template leftovers, recruitment settings, timeline issues, unlayered vendor CSS, missing/large assets, and deploy risks — plus how to silence checks or add custom checks to the registry."
 ---
 
-# Project Checks (`pnpm smile:check`)
+# Project Checks
 
 Before deploying an experiment to live participants, run:
 
