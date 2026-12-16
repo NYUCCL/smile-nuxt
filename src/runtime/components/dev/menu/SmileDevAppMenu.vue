@@ -44,7 +44,7 @@ const { mode: devMode, attrs: devThemeAttrs } = useDevTheme()
 
 // Lightweight check count badge for the Checks rail button (dev server only)
 const checkBadge = ref({ count: 0, hasError: false })
-if (import.meta.dev && !import.meta.env?.VITEST) {
+if (import.meta.dev) {
   onMounted(async () => {
     try {
       const res = await fetch('/_smile/checks', { headers: { accept: 'application/json' } })

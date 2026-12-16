@@ -54,9 +54,9 @@ export function parseDesignRoutes(src) {
     if (endIdx === -1) continue
 
     const body = clean.slice(startIdx + 1, endIdx)
-    const nameMatch = /(?:^|[,\n{]\s*)name\s*:\s*['"]([^'"]+)['"]/.exec(body)
-    const pathMatch = /(?:^|[,\n{]\s*)path\s*:\s*['"]([^'"]+)['"]/.exec(body)
-    const compStrMatch = /(?:^|[,\n{]\s*)component\s*:\s*['"]([^'"]+)['"]/.exec(body)
+    const nameMatch = /(?:^\s*|[,\n{]\s*)name\s*:\s*['"]([^'"]+)['"]/.exec(body)
+    const pathMatch = /(?:^\s*|[,\n{]\s*)path\s*:\s*['"]([^'"]+)['"]/.exec(body)
+    const compStrMatch = /(?:^\s*|[,\n{]\s*)component\s*:\s*['"]([^'"]+)['"]/.exec(body)
 
     routes.push({
       method: match[1],

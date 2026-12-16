@@ -334,4 +334,26 @@ describe('CLI argument parsing, formatting, and bin/smile.mjs execution', () => 
   it('resolveRelativeImport returns null when target does not exist', () => {
     expect(resolveRelativeImport(join(RUNTIME_DIR, 'components/builtins/ThanksView.vue'), './does-not-exist')).toBeNull()
   })
+
+  it('handles empty component list, unknown name without suggestion, primitive warning, and --dest= syntax', () => {
+    const projectDir = makeTempProject()
+    expect(() => ejectComponents([], { projectDir, runtimeDir: RUNTIME_DIR })).toThrow()
+    expect(() => ejectComponents(['ZzzzzzzQqqqq'], { projectDir, runtimeDir: RUNTIME_DIR })).toThrow(/Unknown component/)
+    expect(suggestComponentNames('ZzzzzzzQqqqq', ['Button'])).toEqual([])
+    expect(suggestComponentNames('button', ['Button'])).toEqual(['Button'])
+    expect(suggestComponentNames('Butt', ['Button'])).toEqual(['Button'])
+
+    const res = ejectComponents(['Button'], { projectDir, runtimeDir: RUNTIME_DIR })
+    expect(res.warnings.length).toBeGreaterThan(0)
+    expect(parseEjectArgs(['Button', '--dest=custom-dir', '-f', '-l']).destDir).toBe('custom-dir')
+    expect(() => parseEjectArgs(['--dest='])).toThrow(/--dest/)
+    expect(() => parseEjectArgs(['--dest', '--force'])).toThrow(/--dest/)
+
+    const out = []
+    const err = []
+    expect(runCli(['eject', '--help'], { cwd: projectDir, runtimeDir: RUNTIME_DIR, stdout: m => out.push(m), stderr: m => err.push(m) })).toBe(0)
+    expect(runCli(['eject', 'Button', '--force'], { cwd: projectDir, runtimeDir: RUNTIME_DIR, stdout: m => out.push(m), stderr: m => err.push(m) })).toBe(0)
+    expect(err.length).toBeGreaterThan(0)
+    expect(runCli(['eject', '--bad-flag', '--json'], { cwd: projectDir, runtimeDir: RUNTIME_DIR, stdout: m => out.push(m), stderr: m => err.push(m) })).toBe(1)
+  })
 })

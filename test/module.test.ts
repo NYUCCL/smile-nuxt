@@ -696,4 +696,32 @@ describe('component sources manifest (#50)', () => {
     expect(virtualFn()).toBe('export default {}')
     expect(nuxt.options.nitro.replace.__SMILE_COMPONENT_SOURCES_FILE__).toBeUndefined()
   })
+
+  it('registers /_smile/checks in dev mode and logs project check summary on production build:done (#65)', () => {
+    const startDir = resolve(SRC, '../start')
+    run({ dev: true, nuxtOptions: { rootDir: startDir } })
+    const checksHandler = kit.addDevServerHandler.mock.calls.find(c => c[0]?.route === '/_smile/checks')
+    expect(checksHandler).toBeDefined()
+    const headers = new Map()
+    const reply = checksHandler![0].handler.nuxt({
+      req: { method: 'GET', headers: { get: () => 'localhost:3000' } },
+      res: { status: 0, headers: { set: (k: string, v: string) => headers.set(k, v) } },
+    })
+    expect(reply.checksRun).toBeGreaterThan(0)
+
+    // Production build:done prints warning summary on starter template
+    const prodRun = run({ dev: false, nuxtOptions: { rootDir: startDir } })
+    expect(prodRun.hooks['build:done']).toHaveLength(1)
+    prodRun.hooks['build:done']![0]!()
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Project checks:'))
+
+    // Production build:done prints info summary when all issues are silenced
+    const ignored = Object.fromEntries(
+      ['consent-placeholder', 'debrief-placeholder', 'template-logo', 'template-task', 'placeholder-config', 'missing-public-asset', 'git-uncommitted-changes']
+        .map(id => [id, 'test']),
+    )
+    const cleanRun = run({ dev: false, nuxtOptions: { rootDir: startDir }, moduleOptions: { check: { ignore: ignored } } })
+    cleanRun.hooks['build:done']![0]!()
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('Project checks: passed'))
+  })
 })

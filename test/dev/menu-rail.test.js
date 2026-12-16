@@ -121,11 +121,43 @@ describe('SmileDevAppMenu', () => {
   })
 
   it('on the local dev server, the command palette button asks for the palette', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
     setFlags({ dev: true })
     const { wrapper } = mountRail()
     const before = paletteRequests.value
     await wrapper.find('[data-testid="open-command-palette"]').trigger('click')
     expect(paletteRequests.value).toBe(before + 1)
+    vi.unstubAllGlobals()
+  })
+
+  it('shows warning and error count badges on the Checks rail button from /_smile/checks', async () => {
+    setFlags({ dev: true })
+    vi.resetModules()
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ counts: { error: 2, warn: 10 } }),
+    })))
+    const { default: DevRail } = await import('../../src/runtime/components/dev/menu/SmileDevAppMenu.vue')
+    const { wrapper: w } = mountRail(undefined, DevRail)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const badge = w.find('.sd-rail-badge')
+    expect(badge.exists()).toBe(true)
+    expect(badge.text()).toBe('9+')
+    expect(badge.classes()).toContain('is-error')
+    w.unmount()
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ counts: { error: 0, warn: 3 } }),
+    })))
+    const { wrapper: w2 } = mountRail(undefined, DevRail)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const badge2 = w2.find('.sd-rail-badge')
+    expect(badge2.exists()).toBe(true)
+    expect(badge2.text()).toBe('3')
+    expect(badge2.classes()).toContain('is-warn')
+    w2.unmount()
+    vi.unstubAllGlobals()
   })
 
   // The list of modes is made when menu/devModes.js is first imported, so

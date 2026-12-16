@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -10,10 +11,14 @@ import {
   formatCheckList,
   formatCheckReport,
   getChecks,
+  parseEnv,
+  readCheckIgnoresFromNuxtConfig,
+  registerCheck,
   runChecks,
 } from '../../src/runtime/check/index.js'
+import { contrast, toOklab } from '../../src/runtime/check/color.js'
 import { runCli } from '../../src/runtime/cli/index.js'
-import { handleDevChecks } from '../../src/check-handler.ts'
+import { createDevChecksHandler, handleDevChecks } from '../../src/check-handler.ts'
 import { runRuntimeStyleChecks } from '../../src/runtime/components/dev/checks/runtimeChecks.js'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -431,6 +436,386 @@ api.recordPageData({ x })
       file: 'somelib/dist/style.css',
       runtime: true,
     })
+
+    // Handles null doc, cross-origin cssRules throw, data-vite-dev-id, and >3 selectors
+    expect(runRuntimeStyleChecks(null)).toEqual([])
+    const crossOriginAndVite = runRuntimeStyleChecks({
+      styleSheets: [
+        {
+          href: 'https://cdn.example.com/lib.css',
+          ownerNode: null,
+          get cssRules() { throw new Error('SecurityError') },
+        },
+        {
+          href: '',
+          ownerNode: { getAttribute: () => '/app/node_modules/ui-kit/dist/index.css?v=1' },
+          cssRules: [
+            { selectorText: '.btn' },
+            { selectorText: 'button' },
+            { selectorText: 'input' },
+            { selectorText: '.card' },
+          ],
+        },
+      ],
+    })
+    expect(crossOriginAndVite).toHaveLength(1)
+    expect(crossOriginAndVite[0].file).toBe('ui-kit/dist/index.css')
+  })
+
+  it('covers color parsing, env parsing, registry validation, formatters, git checks, and CLI edge cases', () => {
+    // color.js formats & error guards
+    const tokens = {
+      bg: '#fff',
+      fg: 'rgb(10, 20, 30)',
+      lchPct: 'oklch(20% 0.05 180)',
+      mixed: 'color-mix(in oklab, var(--fg) 50%, var(--bg))',
+      loopA: 'var(--loopB)',
+      loopB: 'var(--loopA)',
+    }
+    expect(contrast(tokens, 'fg', 'bg')).toBeGreaterThan(10)
+    expect(toOklab(tokens, 'var(--lchPct)')).toHaveLength(3)
+    expect(toOklab(tokens, 'var(--mixed)')).toHaveLength(3)
+    expect(() => toOklab(tokens, 'var(--loopA)')).toThrow(/loop/)
+    expect(() => toOklab(tokens, 'var(--missing)')).toThrow(/undefined token/)
+    expect(() => toOklab(tokens, 'color-mix(in oklab, #000, #fff)')).toThrow(/can't read color-mix/)
+    expect(() => toOklab(tokens, 'hsl(0 0% 0%)')).toThrow(/can't read color/)
+
+    // env.js parseEnv formats (export, colon, quotes, multiline, escapes, comments)
+    const parsedEnv = parseEnv([
+      'export FOO = "hello\\nworld"',
+      'BAR: \'single\'',
+      'BAZ = `line1\nline2`',
+      'PLAIN = value # inline comment',
+      '# full comment',
+    ].join('\n'))
+    expect(parsedEnv).toEqual({
+      FOO: 'hello\nworld',
+      BAR: 'single',
+      BAZ: 'line1\nline2',
+      PLAIN: 'value',
+    })
+
+    // readCheckIgnoresFromNuxtConfig edge cases (boolean true, comments, missing blocks)
+    const cfgDir = makeProject({
+      'nuxt.config.mjs': `export default {
+  /* block comment */
+  smile: {
+    // line comment
+    check: {
+      ignore: {
+        'template-logo': true,
+        'placeholder-config': 'it\\'s intentional',
+      },
+    },
+  },
+}`,
+    })
+    expect(readCheckIgnoresFromNuxtConfig(cfgDir)).toEqual({
+      'template-logo': 'ignored in nuxt.config',
+      'placeholder-config': 'it\'s intentional',
+    })
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default {}' }))).toEqual({})
+
+    // registry.js validation errors
+    expect(() => registerCheck({ id: '', area: 'content', severity: 'warn', run: () => [] })).toThrow()
+    expect(() => registerCheck({ id: 'bad-area', area: 'nope', severity: 'warn', run: () => [] })).toThrow(/unknown area/)
+    expect(() => registerCheck({ id: 'bad-sev', area: 'content', severity: 'fatal', run: () => [] })).toThrow(/invalid severity/)
+    expect(() => registerCheck({ id: 'bad-run', area: 'content', severity: 'warn', run: null })).toThrow(TypeError)
+
+    // runner.js formatters & unknown area / explain errors
+    expect(() => runChecks({ projectDir: cfgDir, runtimeDir, only: ['not-an-area'], skipGit: true })).toThrow(/Unknown check area/)
+    expect(() => formatCheckExplain('does-not-exist')).toThrow(/Unknown check/)
+
+    const bigReport = {
+      checksRun: 26,
+      counts: { error: 1, warn: 5, info: 1, ignored: 1, total: 7 },
+      areas: [{
+        id: 'content',
+        label: 'Consent & content',
+        findings: [
+          { id: 'c1', severity: 'error', file: 'a.vue', line: 2, message: 'err', fix: 'fix it' },
+          { id: 'c2', severity: 'warn', file: 'b.vue', message: 'w1', fix: '' },
+          { id: 'c3', severity: 'warn', message: 'w2', fix: '' },
+          { id: 'c4', severity: 'warn', message: 'w3', fix: '' },
+          { id: 'c5', severity: 'warn', message: 'w4', fix: '' },
+          { id: 'c6', severity: 'info', message: 'i1', fix: '' },
+        ],
+      }],
+      findings: [
+        { id: 'c1', severity: 'error' },
+        { id: 'c2', severity: 'warn' },
+        { id: 'c3', severity: 'warn' },
+        { id: 'c4', severity: 'warn' },
+        { id: 'c5', severity: 'warn' },
+        { id: 'c6', severity: 'info' },
+      ],
+      ignored: [{}],
+    }
+    expect(formatCheckReport(bigReport)).toContain('1 error, 5 warnings, 1 info, 1 ignored')
+    expect(formatBuildSummary(bigReport)).toContain('+1 more')
+    expect(formatBuildSummary({ counts: { error: 0, warn: 0, info: 1, ignored: 2 }, findings: [] })).toBe('Project checks: passed (1 info, 2 ignored).')
+
+    // Additional check branches: design.js recruitment, missing design.js, Turso token/placeholders, dark contrast, TODO in consent, large video, smile-lib-*
+    const edgeDir = makeCleanProject({
+      '.env': [
+        'VITE_LAB_URL = https://cognition.nyu.edu',
+        'VITE_BRAND_LOGO_FN = missing-logo.png',
+        'TURSO_DATABASE_URL = libsql://your-db-name.turso.io',
+        'TURSO_AUTH_TOKEN = your-turso-auth-token',
+        'SMILE_PRESENTATION_ACCESS = open',
+      ].join('\n'),
+      'public/clip.mp4': Buffer.alloc(5 * 1024 * 1024 + 10, 0),
+      'public/hero.png': Buffer.alloc(300 * 1024, 1),
+      'components/InformedConsentText.vue': '<template><p>Contact TODO@example.com</p></template>\n',
+      'assets/css/app.css': '@layer vendor;\n.dark { --background: #111111; --foreground: #222222; --unknown: hsl(0 0% 50%); }\n',
+      'node_modules/smile-lib-demo/dist/runtime/components/DemoTrial.vue': '<template><div /></template>\n',
+      'node_modules/@acme/smile-lib-extra/src/runtime/components/ExtraTrial.vue': '<template><div /></template>\n',
+      'design.js': `import { markRaw } from 'vue'
+import InformedConsentText from './components/InformedConsentText.vue'
+import DebriefText from './components/DebriefText.vue'
+import MemoryTaskView from './components/MemoryTaskView.vue'
+export default function createTimeline(api) {
+  const timeline = new Timeline(api)
+  api.setRuntimeConfig('allowRepeats', true)
+  api.setRuntimeConfig('anonymousMode', true)
+  const completionCode = 'YOUR_CODE'
+  timeline.pushSeqView({ name: 'consent', component: 'InformedConsentView', props: { informedConsentText: markRaw(InformedConsentText) }, meta: { setConsented: true } })
+  timeline.pushSeqView({ name: 'demo', component: 'DemoTrial', preload: ['missing.png', '*.png'] })
+  timeline.pushSeqView({ name: 'extra', component: 'ExtraTrial' })
+  timeline.pushSeqView({ name: 'task', component: markRaw(MemoryTaskView) })
+  timeline.pushSeqView({ name: 'debrief', component: 'DebriefView', props: { debriefText: markRaw(DebriefText) } })
+  timeline.pushSeqView({ name: 'thanks', component: 'ThanksView', meta: { requiresDone: true } })
+  timeline.registerView({ name: 'withdraw', component: 'WithdrawView', meta: { requiresWithdraw: true } })
+  return timeline
+}
+`,
+    })
+    const edgeReport = runChecks({ projectDir: edgeDir, runtimeDir, skipGit: true, processEnv: {} })
+    const edgeIds = new Set(edgeReport.findings.map(f => f.id))
+    expect(edgeIds.has('allow-repeats-enabled')).toBe(true)
+    expect(edgeIds.has('anonymous-mode-enabled')).toBe(true)
+    expect(edgeIds.has('recruitment-completion-url')).toBe(true)
+    expect(edgeIds.has('placeholder-config')).toBe(true)
+    expect(edgeIds.has('theme-contrast')).toBe(true)
+    expect(edgeIds.has('missing-public-asset')).toBe(true)
+    expect(edgeIds.has('large-public-asset')).toBe(true)
+    expect(edgeIds.has('dev-tools-open-access')).toBe(true)
+    expect(edgeIds.has('turso-incomplete-config')).toBe(true)
+    // smile-lib-* components should resolve without missing-component error
+    expect(edgeIds.has('timeline-missing-component')).toBe(false)
+
+    // Missing design.js + token without URL
+    const noDesignDir = makeProject({ '.env': 'TURSO_AUTH_TOKEN = tok123\n' })
+    const noDesignReport = runChecks({ projectDir: noDesignDir, runtimeDir, skipGit: true, processEnv: {} })
+    expect(noDesignReport.findings.some(f => f.id === 'timeline-essential-routes' && f.severity === 'error')).toBe(true)
+    expect(noDesignReport.findings.some(f => f.id === 'turso-incomplete-config' && f.message.includes('TURSO_DATABASE_URL is missing'))).toBe(true)
+
+    // Real git repo: tracked .env.local + dirty tree
+    const gitDir = makeCleanProject({ '.env.local': 'TURSO_AUTH_TOKEN=secret\n' })
+    execFileSync('git', ['init', '-q'], { cwd: gitDir })
+    execFileSync('git', ['add', '.env.local'], { cwd: gitDir })
+    const gitReport = runChecks({ projectDir: gitDir, runtimeDir, skipGit: false, processEnv: {} })
+    expect(gitReport.findings.some(f => f.id === 'tracked-env-secrets' && f.file === '.env.local')).toBe(true)
+    expect(gitReport.findings.some(f => f.id === 'git-uncommitted-changes')).toBe(true)
+
+    // createDevChecksHandler portable event wrapper & 500 error branch
+    const resHeaders = new Map()
+    const evt = { req: { method: 'GET', headers: { get: () => 'localhost:3000' } }, res: { status: 0, headers: { set: (k, v) => resHeaders.set(k, v) } } }
+    const portable = createDevChecksHandler(() => ({ projectDir: gitDir, envDir: gitDir, runtimeDir }))
+    const body = portable(evt)
+    expect(evt.res.status).toBe(200)
+    expect(resHeaders.get('cache-control')).toBe('no-store')
+    expect(body.checksRun).toBeGreaterThan(0)
+
+    const errRes = handleDevChecks({ method: 'GET', host: 'localhost:3000' }, () => {
+      throw new Error('boom')
+    })
+    expect(errRes.status).toBe(500)
+
+    // CLI extra flags & error handling
+    const sink = () => {}
+    expect(runCli(['--help'], { stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['unknown-cmd'], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', '--help'], { stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['check', '--list'], { stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['check', '--list', '--json'], { stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['check', '--only=content', '--strict'], { cwd: makeCleanProject(), runtimeDir, skipGit: true, processEnv: {}, stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['check', '--explain=consent-placeholder', '--json'], { stdout: sink, stderr: sink })).toBe(0)
+    expect(runCli(['check', '--only'], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', '--only='], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', '--explain'], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', '--explain='], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', '--bogus', '--json'], { stdout: sink, stderr: sink })).toBe(1)
+    expect(runCli(['check', 'extra-arg'], { stdout: sink, stderr: sink })).toBe(1)
+    // Exits 1 on errors even without --strict
+    expect(runCli(['check'], { cwd: noDesignDir, runtimeDir, skipGit: true, processEnv: {}, stdout: sink, stderr: sink })).toBe(1)
+  })
+
+  it('covers remaining edge branches in env, runner, assets, styles, timeline, data, recruitment, content, and runtimeChecks', () => {
+    // env.js: unclosed quote, trailing text after quote, \r escape, missing check/ignore blocks, unbalanced braces
+    const weirdEnv = parseEnv([
+      'A = "line1\\r\\nline2"',
+      'B = "unclosed',
+      'C = "quoted" trailing',
+      'D = \'single\' # comment after quote',
+      'NO_SEP_LINE',
+    ].join('\n'))
+    expect(weirdEnv.A).toBe('line1\r\nline2')
+    expect(weirdEnv.B).toBe('"unclosed')
+    expect(weirdEnv.C).toBe('"quoted" trailing')
+    expect(weirdEnv.D).toBe('single')
+
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { devTools: true } }' }))).toEqual({})
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { check: {} } }' }))).toEqual({})
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { check: { ignore: { unclosed' }))).toEqual({})
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { /* multi\nline */ check: { ignore: { /* x */ "a": "b" } } } }' }))).toEqual({ a: 'b' })
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { unclosed' }))).toEqual({})
+    expect(readCheckIgnoresFromNuxtConfig(makeProject({ 'nuxt.config.ts': 'export default { smile: { check: { unclosed' }))).toEqual({})
+
+    // runner.js: formatCheckReport with ignored > 0 & 0 findings, singular warning, plural errors, and throwing check
+    expect(formatCheckReport({
+      checksRun: 5,
+      counts: { error: 0, warn: 0, info: 0, ignored: 2, total: 0 },
+      areas: [],
+      findings: [],
+      ignored: [{}, {}],
+    })).toContain('(2 ignored)')
+    expect(formatCheckReport({
+      checksRun: 5,
+      counts: { error: 2, warn: 1, info: 0, ignored: 0, total: 3 },
+      areas: [{ id: 'content', label: 'Content', findings: [{ id: 'x', severity: 'other', message: 'm', fix: '' }] }],
+      findings: [{ id: 'x', severity: 'other', message: 'm' }],
+      ignored: [],
+    })).toContain('2 errors, 1 warning')
+    expect(formatBuildSummary({
+      counts: { error: 2, warn: 1, info: 0, ignored: 0 },
+      findings: [{ id: 'a', severity: 'error' }, { id: 'b', severity: 'warn' }],
+    })).toContain('2 errors, 1 warning (a, b)')
+    expect(formatBuildSummary({
+      counts: { error: 0, warn: 0, info: 0, ignored: 1 },
+      findings: [],
+    })).toBe('Project checks: passed (1 ignored).')
+
+    // Register a temporary throwing check (Error and string) to cover runner.js catch branch, then replace with no-op
+    registerCheck({
+      id: '_test-throws',
+      area: 'health',
+      severity: 'info',
+      summary: 'test',
+      explain: 'test',
+      run() { throw new Error('intentional boom') },
+    })
+    const throwReport = runChecks({ projectDir: makeCleanProject(), runtimeDir, only: ['health'], skipGit: true, processEnv: {} })
+    expect(throwReport.findings.some(f => f.id === '_test-throws' && f.message.includes('intentional boom'))).toBe(true)
+    registerCheck({
+      id: '_test-throws',
+      area: 'health',
+      severity: 'info',
+      summary: 'test',
+      explain: 'test',
+      run() { throw 'string boom' },
+    })
+    const throwStrReport = runChecks({ projectDir: makeCleanProject(), runtimeDir, only: ['health'], skipGit: true, processEnv: {} })
+    expect(throwStrReport.findings.some(f => f.id === '_test-throws' && f.message.includes('string boom'))).toBe(true)
+    registerCheck({
+      id: '_test-throws',
+      area: 'health',
+      severity: 'info',
+      summary: 'test',
+      explain: 'test',
+      run() { return [] },
+    })
+
+    // assets, styles, timeline, data, recruitment, content edge branches
+    const richDir = makeCleanProject({
+      '.env': [
+        'VITE_LAB_URL = https://cognition.nyu.edu',
+        'VITE_BRAND_LOGO_FN = https://cdn.example.com/logo.png',
+        'VITE_MAX_WRITES = 5000',
+        'VITE_PROLIFIC_COMPLETION_CODE = ',
+      ].join('\n'),
+      'public/exact.png': Buffer.alloc(300 * 1024, 2),
+      'components/InstructionsCustomView.vue': '<script setup>\nconst api = useViewAPI()\n</script>\n<template><p>Read this</p></template>\n',
+      'components/UnusedHelperView.vue': '<template><div /></template>\n',
+      'components/LocalGlobalView.vue': '<template><div /></template>\n',
+      'components/MemoryTaskView.vue': `<script setup>
+const api = useViewAPI()
+const a = api.asset('/_smile/images/smile.svg')
+const b = api.asset('https://cdn.example.com/x.png')
+const c = api.asset('missing-dup.png')
+const d = api.asset('missing-dup.png')
+const e = api.asset(\`dyn/\${a}.png\`)
+const f = '/exact.png'
+api.recordPageData({ a, b, c, d, e, f })
+</script>
+<template><div /></template>
+<style>
+.my-task button { color: blue; }
+@media (min-width: 600px) { .ok { display: block; } }
+</style>
+`,
+      'assets/css/app.css': `/* header comment */
+@import 'tailwindcss';
+@import './local.css';
+@import url("pkg-url/dist/style.css");
+@layer vendor;
+@layer base { .card { padding: 4px; } }
+`,
+      'design.js': `import { markRaw } from 'vue'
+import InformedConsentText from './components/InformedConsentText.vue'
+import DebriefText from './components/DebriefText.vue'
+import MemoryTaskView from './components/MemoryTaskView.vue'
+import InstructionsCustomView from './components/InstructionsCustomView.vue'
+import UnusedHelperView from './components/UnusedHelperView.vue'
+export default function createTimeline(api) {
+  const timeline = new Timeline(api)
+  api.setRuntimeConfig('brandLogoFn', 'missing-design-logo.png')
+  const completionCode = 'REAL_LIVE_CODE_99'
+  timeline.pushSeqView({ path: '/dup', component: 'LocalGlobalView', meta: { note: "escaped \\"quote\\"" } })
+  timeline.pushSeqView({ path: '/dup', component: 'Button' })
+  timeline.pushSeqView({ name: 'inst', component: markRaw(InstructionsCustomView) })
+  timeline.pushSeqView({ name: 'consent', component: 'InformedConsentView', props: { informedConsentText: markRaw(InformedConsentText) }, meta: { setConsented: true } })
+  timeline.pushSeqView({ name: 'mem', component: markRaw(MemoryTaskView), preload: ['exact.png', 'https://cdn.example.com/a.png'] })
+  timeline.pushSeqView({ name: 'debrief', component: 'DebriefView', props: { debriefText: markRaw(DebriefText) } })
+  timeline.pushSeqView({ name: 'thanks', component: 'ThanksView', meta: { requiresDone: true } })
+  timeline.registerView({ name: 'withdraw', component: 'WithdrawView', meta: { requiresWithdraw: true } })
+  return timeline
+}
+`,
+    })
+    copyFileSync(join(startDir, 'public/helpus.svg'), join(richDir, 'public/helpus.svg'))
+    const richReport = runChecks({ projectDir: richDir, runtimeDir, skipGit: true, processEnv: {} })
+    const richIds = new Set(richReport.findings.map(f => f.id))
+    expect(richIds.has('template-logo')).toBe(true)
+    expect(richIds.has('recruitment-completion-url')).toBe(true)
+    expect(richIds.has('timeline-duplicate-routes')).toBe(true)
+    expect(richIds.has('timeline-missing-component')).toBe(false)
+    expect(richIds.has('unlayered-vendor-css')).toBe(true)
+    expect(richIds.has('builtin-class-collision')).toBe(false)
+    expect(richIds.has('unpreloaded-large-media')).toBe(false)
+    expect(richIds.has('view-no-data-recording')).toBe(false)
+    expect(richIds.has('legacy-sync-env')).toBe(false)
+
+    // runtimeChecks.js: external CDN hit, inline empty sheet, google fonts skipped, empty cssRules, CSSLayerBlockRule instanceof
+    const prevLayerCtor = globalThis.CSSLayerBlockRule
+    class MockLayerRule {}
+    globalThis.CSSLayerBlockRule = MockLayerRule
+    try {
+      const rt = runRuntimeStyleChecks({
+        styleSheets: [
+          { href: '', ownerNode: null, cssRules: [{ selectorText: 'button' }] },
+          { href: 'https://fonts.googleapis.com/css2?family=Inter', ownerNode: null, cssRules: [{ selectorText: 'button' }] },
+          { href: 'https://cdn.example.com/empty.css', ownerNode: null, cssRules: [] },
+          { href: 'https://cdn.example.com/layered.css', ownerNode: null, cssRules: [new MockLayerRule()] },
+          { href: 'https://cdn.example.com/unlayered.css', ownerNode: null, cssRules: [{ selectorText: '.hidden' }] },
+        ],
+      })
+      expect(rt).toHaveLength(1)
+      expect(rt[0].file).toBe('https://cdn.example.com/unlayered.css')
+    }
+    finally {
+      globalThis.CSSLayerBlockRule = prevLayerCtor
+    }
   })
 })
 

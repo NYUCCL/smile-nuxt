@@ -99,50 +99,24 @@ export function readProjectEnv(envDir) {
 
 /**
  * Extracts a balanced `{ ... }` block starting at `openBraceIndex`.
- * Handles single/double/template strings and `//` / `/*` comments.
+ * Assumes JS comments have already been stripped via `stripJsComments`.
  *
- * @param {string} src - Source code
+ * @param {string} src - Comment-stripped source code
  * @param {number} openBraceIndex - Index of `{`
  * @returns {string | null} Contents inside the outer braces, or null if unbalanced
  */
 function extractBracedBlock(src, openBraceIndex) {
   let depth = 0
   let quote = null
-  let inLineComment = false
-  let inBlockComment = false
 
   for (let i = openBraceIndex; i < src.length; i++) {
     const ch = src[i]
-    const next = src[i + 1]
-
-    if (inLineComment) {
-      if (ch === '\n') inLineComment = false
-      continue
-    }
-    if (inBlockComment) {
-      if (ch === '*' && next === '/') {
-        inBlockComment = false
-        i++
-      }
-      continue
-    }
     if (quote) {
       if (ch === '\\') {
         i++
         continue
       }
       if (ch === quote) quote = null
-      continue
-    }
-
-    if (ch === '/' && next === '/') {
-      inLineComment = true
-      i++
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true
-      i++
       continue
     }
     if (ch === '\'' || ch === '"' || ch === '`') {

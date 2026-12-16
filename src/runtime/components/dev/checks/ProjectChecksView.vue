@@ -96,6 +96,7 @@ const severityIcon = { error: ShieldAlert, warn: CircleAlert, info: Info }
       <DevModeLabel
         :icon="ShieldCheck"
         label="Project checks"
+        short="Checks"
       />
       <div class="sd-checks-bar-right">
         <span
