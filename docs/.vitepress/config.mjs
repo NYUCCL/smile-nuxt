@@ -57,6 +57,15 @@ export default defineConfig({
     console.log(`dark figures: wrote ${writeDarkFigures(siteConfig.outDir)} dark SVG copies`)
   },
   vite: {
+    // VitePress 1.x runs Vite 5, which checks host names (server.allowedHosts)
+    // but doesn't read __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS as newer Vite
+    // does. Read it here, so `pnpm docs:dev --host` opened by a machine name
+    // (e.g. over a tailnet) works the same way as the playground.
+    server: {
+      allowedHosts: process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS?.split(',')
+        .map(h => h.trim())
+        .filter(Boolean),
+    },
     plugins: [
       darkFiguresVite(),
       tailwindcss(),
