@@ -5,7 +5,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
-import { createDevConfigHandler, DEV_CONFIG_ROUTE } from './devconfig/handler'
+import { createDevConfigHandler, DEV_CONFIG_ROUTE, resolvedAllowedHosts } from './devconfig/handler'
 import { createDevChecksHandler, DEV_CHECKS_ROUTE } from './check-handler'
 import { buildComponentSourcesManifest, type ComponentSourceManifest } from './component-sources'
 import { renderIconTags } from './runtime/server/dev/iconTags.js'
@@ -171,7 +171,7 @@ export default defineNuxtModule<ModuleOptions>({
         handler: {
           nuxt: createDevConfigHandler(
             () => ({ rootDir: envDir(), env: process.env, devToolsOption }),
-            () => _nuxt.options.vite.server?.allowedHosts,
+            () => resolvedAllowedHosts(_nuxt.options.vite.server?.allowedHosts),
           ),
         },
       })
@@ -185,7 +185,7 @@ export default defineNuxtModule<ModuleOptions>({
               runtimeDir,
               ignore: _options.check?.ignore,
             }),
-            () => _nuxt.options.vite.server?.allowedHosts,
+            () => resolvedAllowedHosts(_nuxt.options.vite.server?.allowedHosts),
           ),
         },
       })

@@ -511,3 +511,35 @@ to start the development server. This will show you something like this:
 ```
 
 Then you simply open the URL labeled "Local" in your browser.
+
+### Opening the dev server from another computer
+
+By default the dev server only answers on your own computer (`localhost`). To
+open it from another machine, such as a phone or a second computer on the same
+network or [Tailscale](https://tailscale.com) tailnet, start it with `--host`,
+and pick a fixed port with `--port` if you like:
+
+```sh
+pnpm dev --host --port 3400
+```
+
+Vite then refuses requests that use a name other than `localhost` or an IP
+address ("Blocked request. This host is not allowed"), which protects the dev
+server against DNS rebinding. Allow the name you'll use, either in
+`nuxt.config.ts`:
+
+```ts
+export default defineNuxtConfig({
+  vite: { server: { allowedHosts: ['my-machine', '.my-tailnet.ts.net'] } },
+})
+```
+
+or, without changing the project, through the environment variable Vite
+reads for extra names:
+
+```sh
+__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=my-machine pnpm dev --host --port 3400
+```
+
+SMILE's dev tools use the same list: the build settings and project checks
+panels under `/dev/` answer only at `localhost` or an allowed name.

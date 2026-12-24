@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readBuildConfig } from '../../src/devconfig/read'
-import { handleDevConfig, hostName, isAllowedHost, createDevConfigHandler } from '../../src/devconfig/handler'
+import { handleDevConfig, hostName, isAllowedHost, createDevConfigHandler, resolvedAllowedHosts } from '../../src/devconfig/handler'
 
 // Fixture secrets: none of these may ever appear in a response.
 const PLAIN = 'fixture-plain-password-7731'
@@ -116,6 +116,18 @@ describe('the /_smile/dev-config route', () => {
     expect(isAllowedHost('evil.example', ['m4mini'])).toBe(false)
     expect(isAllowedHost('192.168.1.5:3000', undefined)).toBe(false)
     expect(isAllowedHost('', undefined)).toBe(false)
+  })
+
+  it('adds the hosts Vite reads from __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS', () => {
+    const env = { __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: 'm4mini, m4mini.tail7079a3.ts.net' }
+    expect(resolvedAllowedHosts(undefined, env)).toEqual(['m4mini', 'm4mini.tail7079a3.ts.net'])
+    expect(resolvedAllowedHosts(['.example.org'], env)).toEqual(['.example.org', 'm4mini', 'm4mini.tail7079a3.ts.net'])
+    expect(resolvedAllowedHosts(true, env)).toBe(true)
+    expect(resolvedAllowedHosts(['a'], {})).toEqual(['a'])
+    expect(resolvedAllowedHosts(undefined, {})).toBeUndefined()
+    // Vite skips the variable when it has reserved characters; so do we.
+    expect(resolvedAllowedHosts(['a'], { __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: 'evil/*' })).toEqual(['a'])
+    expect(isAllowedHost('m4mini:3400', resolvedAllowedHosts(undefined, env))).toBe(true)
   })
 
   it('refuses other hosts and anything but GET', () => {

@@ -37,6 +37,26 @@ export function isAllowedHost(host: string | null | undefined, allowedHosts: str
   })
 }
 
+/**
+ * The allowed hosts as Vite resolves them: the config's list plus the names in
+ * __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS (comma-separated), which Vite adds to
+ * an array-valued server.allowedHosts. nuxt.options.vite.server is the config
+ * before Vite resolves it, so without this a name allowed through the
+ * environment (e.g. a tailnet machine name set by a dev launcher) would load
+ * the app but get a 403 from the dev tools' routes. Names with characters Vite
+ * refuses there (/, space, *) are ignored, as Vite does.
+ */
+export function resolvedAllowedHosts(
+  configured: string[] | true | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string[] | true | undefined {
+  if (configured === true) return true
+  const raw = env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS
+  if (!raw || /[/\s*]/.test(raw.replace(/,\s*/g, ','))) return configured
+  const extra = raw.split(',').map(h => h.trim()).filter(Boolean)
+  return extra.length ? [...(configured || []), ...extra] : configured
+}
+
 export interface DevConfigRequest {
   method: string
   host: string | null | undefined
